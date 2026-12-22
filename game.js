@@ -1147,25 +1147,26 @@
       spawnBloomClearing();
     }
 
-    // Update dynamic wind system (stronger & more frequent shifts in Level 2+)
+    // Update dynamic wind system (stronger gusts & faster direction shifts in Level 2+)
     wind.timer -= dt;
     if (wind.timer <= 0) {
       const next = pick(WIND_PRESETS);
-      const windMult = stage >= 2 ? 1.45 : 1.0;
+      const windMult = stage >= 2 ? 1.65 : 1.0;
       wind.targetVx = next.vx * windMult;
       wind.targetVy = next.vy * windMult;
       wind.label = next.label;
-      wind.timer = stage >= 2 ? 3.2 + Math.random() * 2.0 : 5.0 + Math.random() * 3.0;
+      wind.timer = stage >= 2 ? 2.2 + Math.random() * 1.6 : 5.0 + Math.random() * 3.0;
     }
-    wind.vx = lerp(wind.vx, wind.targetVx, dt * 1.4);
-    wind.vy = lerp(wind.vy, wind.targetVy, dt * 1.4);
+    const gustPulse = stage >= 2 ? 1 + Math.sin(worldTime * 3.4) * 0.18 : 1;
+    wind.vx = lerp(wind.vx, wind.targetVx * gustPulse, dt * (stage >= 2 ? 2.2 : 1.4));
+    wind.vy = lerp(wind.vy, wind.targetVy * gustPulse, dt * (stage >= 2 ? 2.2 : 1.4));
     wind.angle = Math.atan2(wind.vy, wind.vx);
     wind.strength = Math.hypot(wind.vx, wind.vy);
 
     // Update ambient layers
     updateAmbient(dt, speed);
 
-    // Seed 4-directional movement (Arrow keys & WASD) + Wind push
+    // Seed 4-directional movement (Arrow keys & WASD) + Wind push (responsive counter-steering)
     let moveX = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
     let moveY = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
     if (moveX !== 0 && moveY !== 0) {
@@ -1174,14 +1175,16 @@
       moveY *= inv;
     }
 
-    const moveAccel = 1150;
-    const maxSpeed = 270;
+    const moveAccel = stage >= 2 ? 1350 : 1150;
+    const maxSpeed = stage >= 2 ? 285 : 270;
+    const carryWindMult = 1 + Math.min(0.45, carriedSeeds.length * 0.08);
+
     if (moveX !== 0) {
       seed.vx += moveX * moveAccel * dt;
     } else {
       seed.vx *= Math.pow(0.02, dt);
     }
-    seed.vx += wind.vx * 1.35 * dt;
+    seed.vx += wind.vx * 1.35 * carryWindMult * dt;
     seed.vx = Math.max(-maxSpeed, Math.min(maxSpeed, seed.vx));
 
     if (moveY !== 0) {
@@ -1191,7 +1194,7 @@
       seed.vy += 95 * dt;
       seed.vy *= Math.pow(0.18, dt);
     }
-    seed.vy += wind.vy * 1.35 * dt;
+    seed.vy += wind.vy * 1.35 * carryWindMult * dt;
     seed.vy = Math.max(-maxSpeed, Math.min(maxSpeed, seed.vy));
 
     // Push carried seeds in the wind direction
