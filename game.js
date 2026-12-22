@@ -11,6 +11,7 @@
   const progressWrap = document.getElementById("progressWrap");
   const scoreValue = document.getElementById("scoreValue");
   const seedsValue = document.getElementById("seedsValue");
+  const carriedValue = document.getElementById("carriedValue");
   const stageValue = document.getElementById("stageValue");
   const breezeFill = document.getElementById("breezeFill");
   const petalsContainer = document.getElementById("petalsContainer");
@@ -269,6 +270,7 @@
   const STAGE_LENGTH = 260; // meters per meadow clearing
   let score = 0;
   let seedCount = 0;
+  let plantedCount = 0;
   let bestScore = loadBestScore();
   let stage = 1;
   let distance = 0;
@@ -322,6 +324,8 @@
   let particles = [];
   let floatingTexts = [];
   let bloomClearings = [];
+  let fertileSpots = [];
+  let carriedSeeds = [];
 
   let obstacleTimer = 1.6;
   let collectibleTimer = 0.8;
@@ -329,6 +333,7 @@
   let birdTimer = 6.5;
   let rockTimer = 2.6;
   let platformTimer = 1.8;
+  let fertileTimer = 4.8;
   let nextClearingDist = STAGE_LENGTH;
 
   // =========================================================================
@@ -445,6 +450,7 @@
   function updateHUD() {
     scoreValue.textContent = String(Math.floor(score));
     seedsValue.textContent = String(seedCount);
+    carriedValue.textContent = String(carriedSeeds.length);
     stageValue.textContent = String(stage);
     breezeFill.style.width = `${Math.max(0, Math.min(100, seed.breezeEnergy))}%`;
     distanceValue.textContent = `${Math.floor(distance)} m`;
@@ -460,6 +466,7 @@
   function resetGame() {
     score = 0;
     seedCount = 0;
+    plantedCount = 0;
     stage = 1;
     distance = 0;
     lives = maxLives;
@@ -492,6 +499,8 @@
     particles = [];
     floatingTexts = [];
     bloomClearings = [];
+    fertileSpots = [];
+    carriedSeeds = [];
 
     seedInitialTerrain();
 
@@ -501,6 +510,7 @@
     birdTimer = 7.0;
     rockTimer = 2.4;
     platformTimer = 1.6;
+    fertileTimer = 4.8;
 
     renderPetalsHUD();
     updateHUD();
@@ -802,6 +812,25 @@
         collected: false,
       }
     );
+
+    // Place an initial fertile location in the meadow
+    fertileSpots.push({
+      x: width * 0.64,
+      w: 84,
+      planted: 0,
+      flowers: [],
+      pulsePhase: 0,
+    });
+  }
+
+  function spawnFertileSpot() {
+    fertileSpots.push({
+      x: width + 90,
+      w: 84,
+      planted: 0,
+      flowers: [],
+      pulsePhase: Math.random() * Math.PI * 2,
+    });
   }
 
   function spawnRock() {
@@ -1009,6 +1038,63 @@
       birdTimer = minB + Math.random() * 3.2;
     }
 
+    fertileTimer -= dt;
+    if (fertileTimer <= 0) {
+      spawnFertileSpot();
+      fertileTimer = 5.5 + Math.random() * 3.0;
+    }
+
+    // Update fertile soil locations & transport/planting delivery
+    const groundTopY = height - groundHeight;
+    for (let i = fertileSpots.length - 1; i >= 0; i--) {
+      const fs = fertileSpots[i];
+      fs.x -= speed * dt;
+      fs.pulsePhase += dt * 3.2;
+
+      for (const fl of fs.flowers) {
+        fl.growth = Math.min(1, fl.growth + dt * 2.4);
+      }
+
+      if (
+        carriedSeeds.length > 0 &&
+        Math.abs(seed.x - fs.x) < fs.w * 0.62 &&
+        seed.y >= groundTopY - 82
+      ) {
+        const count = carriedSeeds.length;
+        carriedSeeds.length = 0;
+        plantedCount += count;
+        fs.planted += count;
+
+        const bonus = count * 50;
+        score += bonus;
+        seed.breezeEnergy = 100;
+        audio.bloom();
+
+        const petalColors = ["#ff9eb5", "#ffe066", "#ffb36b", "#b8e9ff", "#e8c4ff"];
+        const spawnCount = Math.min(6, count);
+        for (let k = 0; k < spawnCount; k++) {
+          fs.flowers.push({
+            offsetX: (Math.random() - 0.5) * (fs.w * 0.65),
+            height: 26 + Math.random() * 24,
+            color: pick(petalColors),
+            growth: 0.1,
+          });
+        }
+
+        spawnBurst(fs.x, groundTopY - 10, "#ffe47a", 16, 1.2);
+        spawnBurst(fs.x, groundTopY - 10, "#8ce66b", 12, 1.0);
+        addFloatingText(
+          fs.x,
+          groundTopY - 46,
+          `Planted ${count} Seed${count > 1 ? "s" : ""}! +${bonus}`,
+          "#2d6622"
+        );
+        updateHUD();
+      }
+
+      if (fs.x + fs.w < -60) fertileSpots.splice(i, 1);
+    }
+
     // Update rocks (solid terrain)
     for (let i = rocks.length - 1; i >= 0; i--) {
       const r = rocks[i];
@@ -1046,6 +1132,7 @@
         comboTimer = 3.2;
         if (c.kind === "seed") {
           seedCount += 1;
+          carriedSeeds.push({ phase: Math.random() * Math.PI * 2 });
           const pts = 15 + Math.min(20, combo * 2);
           score += pts;
           seed.breezeEnergy = Math.min(100, seed.breezeEnergy + 18);
@@ -1324,6 +1411,7 @@
 
     // 3. Playable Terrain & Structures
     drawBloomClearings();
+    drawFertileSpots();
     drawPlatforms();
     drawRocks();
     drawSoilAndGrass(palette);
@@ -1334,8 +1422,9 @@
     drawCollectibles();
     drawBirds();
 
-    // 5. Player Character
+    // 5. Player Character & Carried Seeds
     drawSeedTrail();
+    drawCarriedSeeds();
     drawSeed();
 
     // 6. Foreground FX
@@ -2005,6 +2094,126 @@
       ctx.stroke();
     }
     ctx.restore();
+  }
+
+  function drawFertileSpots() {
+    const gy = height - groundHeight;
+    for (const fs of fertileSpots) {
+      const pulse = 0.65 + 0.35 * Math.sin(fs.pulsePhase);
+
+      // Soft inviting glow when player is carrying seeds
+      if (carriedSeeds.length > 0 && fs.planted === 0) {
+        const aura = ctx.createRadialGradient(fs.x, gy - 16, 4, fs.x, gy - 16, 56);
+        aura.addColorStop(0, `rgba(166, 238, 114, ${0.42 * pulse})`);
+        aura.addColorStop(1, "rgba(166, 238, 114, 0)");
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(fs.x, gy - 16, 56, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Rich dark fertile soil mound
+      ctx.fillStyle = "#4d3019";
+      ctx.strokeStyle = "#362010";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(fs.x, gy + 2, fs.w * 0.5, 11, 0, Math.PI, 0, false);
+      ctx.fill();
+      ctx.stroke();
+
+      // Subtle glowing target ring above fertile patch
+      ctx.strokeStyle =
+        carriedSeeds.length > 0
+          ? `rgba(195, 250, 128, ${0.55 + 0.35 * pulse})`
+          : "rgba(218, 240, 178, 0.32)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.ellipse(fs.x, gy - 10, fs.w * 0.36, 7, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Draw flowers planted here
+      for (const fl of fs.flowers) {
+        const fx = fs.x + fl.offsetX;
+        const h = fl.height * fl.growth;
+        ctx.strokeStyle = "#4e9238";
+        ctx.lineWidth = 2.6;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(fx, gy);
+        ctx.quadraticCurveTo(fx + 4, gy - h * 0.5, fx, gy - h);
+        ctx.stroke();
+
+        if (fl.growth > 0.35) {
+          const r = 6.5 * fl.growth;
+          ctx.fillStyle = fl.color;
+          for (let p = 0; p < 5; p++) {
+            const a = (p * Math.PI * 2) / 5 + worldTime * 0.4;
+            ctx.beginPath();
+            ctx.arc(fx + Math.cos(a) * r, gy - h + Math.sin(a) * r, r * 0.65, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.fillStyle = "#ffe066";
+          ctx.beginPath();
+          ctx.arc(fx, gy - h, r * 0.48, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+  }
+
+  function drawCarriedSeeds() {
+    if (carriedSeeds.length === 0) return;
+
+    const visibleCount = Math.min(5, carriedSeeds.length);
+    const spacing = 14;
+    const startX = -((visibleCount - 1) * spacing) / 2;
+
+    for (let i = 0; i < visibleCount; i++) {
+      const cs = carriedSeeds[i];
+      const swayX = Math.sin(worldTime * 4.5 + cs.phase + i) * 3 - seed.vx * 0.025;
+      const bobY = Math.cos(worldTime * 3.8 + cs.phase) * 2.2;
+      const sx = seed.x + startX + i * spacing + swayX;
+      const sy = seed.y + 24 + (i % 2) * 4 + bobY;
+
+      // Delicate glowing wind tether from player seed to carried seed
+      ctx.strokeStyle = "rgba(255, 250, 215, 0.65)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(seed.x, seed.y + 12);
+      ctx.quadraticCurveTo((seed.x + sx) * 0.5, seed.y + 18, sx, sy - 4);
+      ctx.stroke();
+
+      // Carried seed body + tiny sprout leaf
+      ctx.save();
+      ctx.translate(sx, sy);
+
+      ctx.fillStyle = "#76c44e";
+      ctx.beginPath();
+      ctx.ellipse(-2.5, -5, 3.2, 1.6, -0.5, 0, Math.PI * 2);
+      ctx.ellipse(2.5, -5, 3.2, 1.6, 0.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#d99d4e";
+      ctx.strokeStyle = "#5c3b1b";
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 4.2, 5.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    if (carriedSeeds.length > visibleCount) {
+      ctx.save();
+      ctx.font = "700 11px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#2b4f24";
+      ctx.fillText(`+${carriedSeeds.length - visibleCount}`, seed.x, seed.y + 42);
+      ctx.restore();
+    }
   }
 
   function drawSeed() {
