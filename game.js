@@ -35,6 +35,7 @@
   const replayLevelBtn = document.getElementById("replayLevelBtn");
   const restartBtn = document.getElementById("restartBtn");
   const pauseBtn = document.getElementById("pauseBtn");
+  const hudRestartBtn = document.getElementById("hudRestartBtn");
   const soundBtn = document.getElementById("soundBtn");
   const soundIconOn = document.getElementById("soundIconOn");
   const soundIconOff = document.getElementById("soundIconOff");
@@ -2905,6 +2906,7 @@
   replayLevelBtn.addEventListener("click", startGame);
   resumeBtn.addEventListener("click", togglePause);
   pauseBtn.addEventListener("click", togglePause);
+  hudRestartBtn.addEventListener("click", startGame);
   soundBtn.addEventListener("click", () => audio.toggle());
 
   // =========================================================================
