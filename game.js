@@ -19,6 +19,9 @@
   const windArrow = document.getElementById("windArrow");
   const windLabel = document.getElementById("windLabel");
   const weatherValue = document.getElementById("weatherValue");
+  const achievementToast = document.getElementById("achievementToast");
+  const achTitle = document.getElementById("achTitle");
+  const achDesc = document.getElementById("achDesc");
   const petalsContainer = document.getElementById("petalsContainer");
   const biomeLabel = document.getElementById("biomeLabel");
   const distanceValue = document.getElementById("distanceValue");
@@ -407,6 +410,30 @@
   };
   let raindrops = [];
 
+  // Achievement System
+  const ACHIEVEMENTS = {
+    collector: { title: "Seed Gatherer", desc: "Collected 10+ seeds in a journey" },
+    planter: { title: "Meadow Gardener", desc: "Planted seeds in fertile soil" },
+    level1: { title: "First Meadow", desc: "Completed Level 1 objective" },
+    speedster: { title: "Swift Breeze", desc: "Finished Level 1 with 20s+ remaining" },
+  };
+  const unlockedAchievements = new Set();
+  let achToastTimer = null;
+
+  function unlockAchievement(id) {
+    if (unlockedAchievements.has(id) || !ACHIEVEMENTS[id]) return;
+    unlockedAchievements.add(id);
+    const ach = ACHIEVEMENTS[id];
+    achTitle.textContent = `Achievement: ${ach.title}`;
+    achDesc.textContent = ach.desc;
+    achievementToast.classList.remove("hidden");
+    audio.sunbeam();
+    clearTimeout(achToastTimer);
+    achToastTimer = setTimeout(() => {
+      achievementToast.classList.add("hidden");
+    }, 3200);
+  }
+
   // Input tracking
   const keys = {
     left: false,
@@ -705,6 +732,10 @@
       saveBestScore(bestScore);
     }
     audio.bloom();
+    unlockAchievement("level1");
+    if (timeRemaining >= 20) {
+      unlockAchievement("speedster");
+    }
     lcScoreValue.textContent = String(Math.floor(score));
     lcPlantedValue.textContent = `${plantedCount}/${PLANT_GOAL}`;
     lcTimeValue.textContent = `${Math.max(0, Math.ceil(timeRemaining))}s`;
@@ -1446,6 +1477,7 @@
         score += bonus;
         seed.breezeEnergy = 100;
         audio.bloom();
+        unlockAchievement("planter");
 
         const petalColors = ["#ff9eb5", "#ffe066", "#ffb36b", "#b8e9ff", "#e8c4ff"];
         const spawnCount = Math.min(6, count);
@@ -1540,6 +1572,9 @@
         comboTimer = 3.2;
         if (c.kind === "seed") {
           seedCount += 1;
+          if (seedCount >= 10) {
+            unlockAchievement("collector");
+          }
           carriedSeeds.push({
             phase: Math.random() * Math.PI * 2,
             windOffsetX: wind.vx * 0.24,
