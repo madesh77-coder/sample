@@ -18,6 +18,7 @@
   const breezeFill = document.getElementById("breezeFill");
   const windArrow = document.getElementById("windArrow");
   const windLabel = document.getElementById("windLabel");
+  const weatherValue = document.getElementById("weatherValue");
   const petalsContainer = document.getElementById("petalsContainer");
   const biomeLabel = document.getElementById("biomeLabel");
   const distanceValue = document.getElementById("distanceValue");
@@ -395,6 +396,17 @@
 
   let windArrows = [];
 
+  // Dynamic Weather System (sunlight, cloudy, rain)
+  const WEATHER_TYPES = ["sunlight", "cloudy", "rain"];
+  const weather = {
+    target: "sunlight",
+    timer: 12,
+    sunIntensity: 1,
+    cloudIntensity: 0,
+    rainIntensity: 0,
+  };
+  let raindrops = [];
+
   // Input tracking
   const keys = {
     left: false,
@@ -532,6 +544,14 @@
       alpha: 0.22 + Math.random() * 0.28,
       speedScale: 0.8 + Math.random() * 0.5,
     }));
+
+    raindrops = Array.from({ length: 65 }, () => ({
+      x: Math.random() * (width + 120) - 60,
+      y: Math.random() * Math.max(100, height - groundHeight),
+      len: 12 + Math.random() * 12,
+      speed: 380 + Math.random() * 160,
+      alpha: 0.3 + Math.random() * 0.35,
+    }));
   }
 
   function pick(arr) {
@@ -567,6 +587,8 @@
     breezeFill.style.width = `${Math.max(0, Math.min(100, seed.breezeEnergy))}%`;
     windArrow.style.transform = `rotate(${wind.angle}rad)`;
     windLabel.textContent = wind.label;
+    weatherValue.textContent =
+      weather.target === "sunlight" ? "Sunny" : weather.target === "cloudy" ? "Cloudy" : "Rainy";
     distanceValue.textContent = `${Math.floor(distance)} m`;
     const stageProgress = ((distance % STAGE_LENGTH) / STAGE_LENGTH) * 100;
     progressFill.style.width = `${Math.min(100, stageProgress)}%`;
@@ -629,6 +651,12 @@
     wind.angle = Math.atan2(wind.vy, wind.vx);
     wind.label = startWind.label;
     wind.timer = 5.0;
+
+    weather.target = "sunlight";
+    weather.timer = 12;
+    weather.sunIntensity = 1;
+    weather.cloudIntensity = 0;
+    weather.rainIntensity = 0;
 
     seedInitialTerrain();
 
@@ -1218,6 +1246,32 @@
     wind.vy = lerp(wind.vy, wind.targetVy * gustPulse, dt * (stage >= 2 ? 2.2 : 1.4));
     wind.angle = Math.atan2(wind.vy, wind.vx);
     wind.strength = Math.hypot(wind.vx, wind.vy);
+
+    // Update dynamic weather system with smooth transitions
+    weather.timer -= dt;
+    if (weather.timer <= 0) {
+      const choices = WEATHER_TYPES.filter((w) => w !== weather.target);
+      weather.target = pick(choices);
+      weather.timer = 11 + Math.random() * 6;
+    }
+    weather.sunIntensity = lerp(weather.sunIntensity, weather.target === "sunlight" ? 1 : 0, dt * 0.8);
+    weather.cloudIntensity = lerp(weather.cloudIntensity, weather.target === "cloudy" ? 1 : 0, dt * 0.8);
+    weather.rainIntensity = lerp(weather.rainIntensity, weather.target === "rain" ? 1 : 0, dt * 0.8);
+
+    // Update raindrops aligned with wind direction
+    if (weather.rainIntensity > 0.02) {
+      const groundTopY = height - groundHeight;
+      for (const rd of raindrops) {
+        rd.x += wind.vx * 1.4 * dt;
+        rd.y += (rd.speed + wind.vy * 0.5) * dt;
+        if (rd.y > groundTopY) {
+          rd.y = -20 - Math.random() * 40;
+          rd.x = Math.random() * (width + 160) - 80;
+        }
+        if (rd.x > width + 80) rd.x = -60;
+        if (rd.x < -80) rd.x = width + 60;
+      }
+    }
 
     // Update ambient layers
     updateAmbient(dt, speed);
@@ -1835,8 +1889,9 @@
     drawCarriedSeeds();
     drawSeed();
 
-    // 6. Foreground FX & Training Guide
+    // 6. Foreground FX, Weather & Training Guide
     drawParticles();
+    drawWeatherOverlay();
     drawFloatingTexts();
     drawTrainingGuide();
 
@@ -2829,6 +2884,40 @@
       ctx.fill();
     }
     ctx.globalAlpha = 1;
+  }
+
+  function drawWeatherOverlay() {
+    const groundY = height - groundHeight;
+
+    // Cloudy / Rainy soft overcast atmosphere
+    const overcast = Math.min(0.32, weather.cloudIntensity * 0.22 + weather.rainIntensity * 0.3);
+    if (overcast > 0.01) {
+      ctx.fillStyle = `rgba(74, 92, 108, ${overcast})`;
+      ctx.fillRect(0, 0, width, height);
+    }
+
+    // Sunlight warm golden wash
+    if (weather.sunIntensity > 0.05) {
+      ctx.fillStyle = `rgba(255, 240, 175, ${weather.sunIntensity * 0.08})`;
+      ctx.fillRect(0, 0, width, groundY);
+    }
+
+    // Slanted rain streaks aligned with wind direction
+    if (weather.rainIntensity > 0.03) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(205, 236, 255, ${weather.rainIntensity * 0.65})`;
+      ctx.lineWidth = 1.4;
+      ctx.lineCap = "round";
+      const slantX = wind.vx * 0.045;
+      for (const rd of raindrops) {
+        ctx.globalAlpha = rd.alpha * weather.rainIntensity;
+        ctx.beginPath();
+        ctx.moveTo(rd.x, rd.y);
+        ctx.lineTo(rd.x + slantX, rd.y + rd.len);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
   }
 
   function drawTrainingGuide() {
