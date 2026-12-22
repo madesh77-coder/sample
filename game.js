@@ -450,6 +450,14 @@
       alpha: 0.25 + Math.random() * 0.65,
       phase: Math.random() * Math.PI * 2,
     }));
+
+    windArrows = Array.from({ length: 12 }, () => ({
+      x: Math.random() * width,
+      y: 40 + Math.random() * Math.max(80, height - groundHeight - 60),
+      len: 18 + Math.random() * 14,
+      alpha: 0.22 + Math.random() * 0.28,
+      speedScale: 0.8 + Math.random() * 0.5,
+    }));
   }
 
   function pick(arr) {
@@ -479,6 +487,8 @@
     carriedValue.textContent = String(carriedSeeds.length);
     stageValue.textContent = String(stage);
     breezeFill.style.width = `${Math.max(0, Math.min(100, seed.breezeEnergy))}%`;
+    windArrow.style.transform = `rotate(${wind.angle}rad)`;
+    windLabel.textContent = wind.label;
     distanceValue.textContent = `${Math.floor(distance)} m`;
     const stageProgress = ((distance % STAGE_LENGTH) / STAGE_LENGTH) * 100;
     progressFill.style.width = `${Math.min(100, stageProgress)}%`;
@@ -527,6 +537,15 @@
     bloomClearings = [];
     fertileSpots = [];
     carriedSeeds = [];
+
+    const startWind = WIND_PRESETS[0];
+    wind.vx = startWind.vx;
+    wind.vy = startWind.vy;
+    wind.targetVx = startWind.vx;
+    wind.targetVy = startWind.vy;
+    wind.angle = Math.atan2(wind.vy, wind.vx);
+    wind.label = startWind.label;
+    wind.timer = 5.0;
 
     seedInitialTerrain();
 
@@ -951,10 +970,24 @@
       spawnBloomClearing();
     }
 
+    // Update dynamic wind system
+    wind.timer -= dt;
+    if (wind.timer <= 0) {
+      const next = pick(WIND_PRESETS);
+      wind.targetVx = next.vx;
+      wind.targetVy = next.vy;
+      wind.label = next.label;
+      wind.timer = 5.0 + Math.random() * 3.0;
+    }
+    wind.vx = lerp(wind.vx, wind.targetVx, dt * 1.4);
+    wind.vy = lerp(wind.vy, wind.targetVy, dt * 1.4);
+    wind.angle = Math.atan2(wind.vy, wind.vx);
+    wind.strength = Math.hypot(wind.vx, wind.vy);
+
     // Update ambient layers
     updateAmbient(dt, speed);
 
-    // Seed 4-directional movement (Arrow keys & WASD)
+    // Seed 4-directional movement (Arrow keys & WASD) + Wind push
     let moveX = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
     let moveY = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
     if (moveX !== 0 && moveY !== 0) {
@@ -970,6 +1003,7 @@
     } else {
       seed.vx *= Math.pow(0.02, dt);
     }
+    seed.vx += wind.vx * 1.35 * dt;
     seed.vx = Math.max(-maxSpeed, Math.min(maxSpeed, seed.vx));
 
     if (moveY !== 0) {
@@ -979,7 +1013,14 @@
       seed.vy += 95 * dt;
       seed.vy *= Math.pow(0.18, dt);
     }
+    seed.vy += wind.vy * 1.35 * dt;
     seed.vy = Math.max(-maxSpeed, Math.min(maxSpeed, seed.vy));
+
+    // Push carried seeds in the wind direction
+    for (const cs of carriedSeeds) {
+      cs.windOffsetX = lerp(cs.windOffsetX || 0, wind.vx * 0.24, dt * 5);
+      cs.windOffsetY = lerp(cs.windOffsetY || 0, wind.vy * 0.18, dt * 5);
+    }
 
     // Breeze energy slowly recharges in the air
     seed.breezeEnergy = Math.min(100, seed.breezeEnergy + 22 * dt);
@@ -1158,7 +1199,11 @@
         comboTimer = 3.2;
         if (c.kind === "seed") {
           seedCount += 1;
-          carriedSeeds.push({ phase: Math.random() * Math.PI * 2 });
+          carriedSeeds.push({
+            phase: Math.random() * Math.PI * 2,
+            windOffsetX: wind.vx * 0.24,
+            windOffsetY: wind.vy * 0.18,
+          });
           const pts = 15 + Math.min(20, combo * 2);
           score += pts;
           seed.breezeEnergy = Math.min(100, seed.breezeEnergy + 18);
@@ -1300,14 +1345,26 @@
 
     for (const m of motes) {
       m.phase += dt * 1.4;
-      m.x += (m.vx - worldSpeed * 0.14) * dt;
-      m.y += (m.vy + Math.sin(m.phase) * 8) * dt;
+      m.x += (m.vx - worldSpeed * 0.14 + wind.vx * 0.55) * dt;
+      m.y += (m.vy + Math.sin(m.phase) * 8 + wind.vy * 0.55) * dt;
       if (m.x < -20) {
         m.x = width + 20;
+        m.y = Math.random() * (height - groundHeight);
+      } else if (m.x > width + 20) {
+        m.x = -20;
         m.y = Math.random() * (height - groundHeight);
       }
       if (m.y < -10) m.y = height - groundHeight - 10;
       if (m.y > height - groundHeight) m.y = 10;
+    }
+
+    for (const wa of windArrows) {
+      wa.x += wind.vx * 1.8 * wa.speedScale * dt;
+      wa.y += wind.vy * 1.8 * wa.speedScale * dt;
+      if (wa.x > width + 40) wa.x = -30;
+      if (wa.x < -40) wa.x = width + 30;
+      if (wa.y > height - groundHeight) wa.y = 24;
+      if (wa.y < 16) wa.y = height - groundHeight - 12;
     }
   }
 
@@ -1430,6 +1487,7 @@
     drawSkyAndSun(palette);
     drawClouds(palette);
     drawMotes(palette);
+    drawWindArrows();
 
     // 2. Background & Midground Nature
     drawParallaxHills(palette);
@@ -1579,6 +1637,40 @@
       ctx.fill();
     }
     ctx.globalAlpha = 1;
+  }
+
+  function drawWindArrows() {
+    if (wind.strength < 5) return;
+    ctx.save();
+    ctx.strokeStyle = "rgba(255, 255, 245, 0.72)";
+    ctx.fillStyle = "rgba(255, 255, 245, 0.72)";
+    ctx.lineWidth = 2;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    for (const wa of windArrows) {
+      ctx.save();
+      ctx.globalAlpha = wa.alpha;
+      ctx.translate(wa.x, wa.y);
+      ctx.rotate(wind.angle);
+
+      // Arrow shaft
+      ctx.beginPath();
+      ctx.moveTo(-wa.len * 0.5, 0);
+      ctx.lineTo(wa.len * 0.5, 0);
+      ctx.stroke();
+
+      // Arrowhead
+      ctx.beginPath();
+      ctx.moveTo(wa.len * 0.5, 0);
+      ctx.lineTo(wa.len * 0.5 - 6, -4.2);
+      ctx.lineTo(wa.len * 0.5 - 6, 4.2);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.restore();
+    }
+    ctx.restore();
   }
 
   function drawMidgroundTrees() {
@@ -2198,8 +2290,8 @@
 
     for (let i = 0; i < visibleCount; i++) {
       const cs = carriedSeeds[i];
-      const swayX = Math.sin(worldTime * 4.5 + cs.phase + i) * 3 - seed.vx * 0.025;
-      const bobY = Math.cos(worldTime * 3.8 + cs.phase) * 2.2;
+      const swayX = Math.sin(worldTime * 4.5 + cs.phase + i) * 3 - seed.vx * 0.025 + (cs.windOffsetX || 0);
+      const bobY = Math.cos(worldTime * 3.8 + cs.phase) * 2.2 + (cs.windOffsetY || 0);
       const sx = seed.x + startX + i * spacing + swayX;
       const sy = seed.y + 24 + (i % 2) * 4 + bobY;
 
