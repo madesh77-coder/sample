@@ -1422,7 +1422,14 @@
       fs.pulsePhase += dt * 3.2;
 
       for (const fl of fs.flowers) {
-        fl.growth = Math.min(1, fl.growth + dt * 2.4);
+        fl.growth = Math.min(1, fl.growth + dt * 0.45);
+        if (fl.growth >= 1 && !fl.rewarded) {
+          fl.rewarded = true;
+          score += 25;
+          spawnBurst(fs.x + fl.offsetX, groundTopY - fl.height, fl.color, 8, 0.85);
+          addFloatingText(fs.x + fl.offsetX, groundTopY - fl.height - 14, "+25 Bloom!", "#2e6b22");
+          updateHUD();
+        }
       }
 
       if (
@@ -1445,9 +1452,10 @@
         for (let k = 0; k < spawnCount; k++) {
           fs.flowers.push({
             offsetX: (Math.random() - 0.5) * (fs.w * 0.65),
-            height: 26 + Math.random() * 24,
+            height: 28 + Math.random() * 24,
             color: pick(petalColors),
-            growth: 0.1,
+            growth: 0.05,
+            rewarded: false,
           });
         }
 
@@ -2704,20 +2712,42 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Draw flowers planted here
+      // Draw growing plants through stages: Sprout -> Leafy Stem -> Bud -> Full Bloom
       for (const fl of fs.flowers) {
         const fx = fs.x + fl.offsetX;
-        const h = fl.height * fl.growth;
+        const g = fl.growth;
+        const h = fl.height * g;
+
+        // Stem
         ctx.strokeStyle = "#4e9238";
-        ctx.lineWidth = 2.6;
+        ctx.lineWidth = 2.4;
         ctx.lineCap = "round";
         ctx.beginPath();
         ctx.moveTo(fx, gy);
         ctx.quadraticCurveTo(fx + 4, gy - h * 0.5, fx, gy - h);
         ctx.stroke();
 
-        if (fl.growth > 0.35) {
-          const r = 6.5 * fl.growth;
+        // Stage 1+: Unfolding leaves
+        if (g >= 0.28) {
+          const leafScale = Math.min(1, (g - 0.28) / 0.35);
+          ctx.fillStyle = "#6db84b";
+          ctx.beginPath();
+          ctx.ellipse(fx - 5 * leafScale, gy - h * 0.45, 5.5 * leafScale, 2.6 * leafScale, -0.45, 0, Math.PI * 2);
+          ctx.ellipse(fx + 5 * leafScale, gy - h * 0.6, 5.5 * leafScale, 2.6 * leafScale, 0.45, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Stage 2: Closed bud before full bloom
+        if (g >= 0.65 && g < 0.92) {
+          ctx.fillStyle = fl.color;
+          ctx.beginPath();
+          ctx.ellipse(fx, gy - h - 2, 4, 5.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Stage 3: Full bloom
+        if (g >= 0.92) {
+          const r = 6.5 * Math.min(1, (g - 0.7) / 0.3);
           ctx.fillStyle = fl.color;
           for (let p = 0; p < 5; p++) {
             const a = (p * Math.PI * 2) / 5 + worldTime * 0.4;
