@@ -12,6 +12,7 @@
   const scoreValue = document.getElementById("scoreValue");
   const seedsValue = document.getElementById("seedsValue");
   const carriedValue = document.getElementById("carriedValue");
+  const plantedValue = document.getElementById("plantedValue");
   const stageValue = document.getElementById("stageValue");
   const breezeFill = document.getElementById("breezeFill");
   const windArrow = document.getElementById("windArrow");
@@ -489,6 +490,7 @@
     scoreValue.textContent = String(Math.floor(score));
     seedsValue.textContent = String(seedCount);
     carriedValue.textContent = String(carriedSeeds.length);
+    plantedValue.textContent = String(plantedCount);
     stageValue.textContent = String(stage);
     breezeFill.style.width = `${Math.max(0, Math.min(100, seed.breezeEnergy))}%`;
     windArrow.style.transform = `rotate(${wind.angle}rad)`;
