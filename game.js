@@ -632,6 +632,41 @@
     timeRemaining = ROUND_TIME;
     tutorialStep = 3;
     levelCompleteOverlay.classList.add("hidden");
+
+    // Configure harder Level 2 environment: more obstacles, stronger wind, difficult terrain, and extra fertile spots
+    const playableH = height - groundHeight;
+    rocks.push(
+      { x: width + 80, w: 64, h: 42, mossOffset: 3, variant: 0.4 },
+      { x: width + 320, w: 72, h: 46, mossOffset: 6, variant: 0.8 }
+    );
+    hills.push(
+      { x: width + 160, w: 170, h: 58 },
+      { x: width + 520, w: 190, h: 64 }
+    );
+    gaps.push(
+      { x: width + 390, w: 96 },
+      { x: width + 740, w: 108 }
+    );
+    fertileSpots.push(
+      { x: width + 240, w: 80, planted: 0, flowers: [], pulsePhase: 0.4 },
+      { x: width + 610, w: 80, planted: 0, flowers: [], pulsePhase: 1.8 }
+    );
+    platforms.push({
+      x: width + 370,
+      y: Math.max(96, playableH * 0.52),
+      w: 104,
+      h: 18,
+      kind: "stone",
+      leafPhase: 0.5,
+    });
+
+    obstacleTimer = 1.1;
+    birdTimer = 3.2;
+    rockTimer = 1.8;
+    hillTimer = 2.8;
+    gapTimer = 3.2;
+    fertileTimer = 3.4;
+
     state = STATES.PLAYING;
     lastTime = performance.now();
     updateHUD();
@@ -946,15 +981,15 @@
   }
 
   function spawnHill() {
-    const w = 130 + Math.random() * 80;
-    const h = 34 + Math.random() * 28;
+    const w = (stage >= 2 ? 150 : 130) + Math.random() * 80;
+    const h = (stage >= 2 ? 46 : 34) + Math.random() * 28;
     const x = width + 40;
     if (!isSpanClear(x, w)) return;
     hills.push({ x, w, h });
   }
 
   function spawnGap() {
-    const w = 72 + Math.random() * 44;
+    const w = (stage >= 2 ? 88 : 72) + Math.random() * 44;
     const x = width + 40;
     if (!isSpanClear(x, w)) return;
     for (const r of rocks) {
@@ -1094,14 +1129,15 @@
       spawnBloomClearing();
     }
 
-    // Update dynamic wind system
+    // Update dynamic wind system (stronger & more frequent shifts in Level 2+)
     wind.timer -= dt;
     if (wind.timer <= 0) {
       const next = pick(WIND_PRESETS);
-      wind.targetVx = next.vx;
-      wind.targetVy = next.vy;
+      const windMult = stage >= 2 ? 1.45 : 1.0;
+      wind.targetVx = next.vx * windMult;
+      wind.targetVy = next.vy * windMult;
       wind.label = next.label;
-      wind.timer = 5.0 + Math.random() * 3.0;
+      wind.timer = stage >= 2 ? 3.2 + Math.random() * 2.0 : 5.0 + Math.random() * 3.0;
     }
     wind.vx = lerp(wind.vx, wind.targetVx, dt * 1.4);
     wind.vy = lerp(wind.vy, wind.targetVy, dt * 1.4);
@@ -1190,23 +1226,23 @@
     seed.wingPhase += dt * (5.5 + Math.abs(seed.vy) * 0.015);
     updateTrail(dt, speed);
 
-    // Spawn timers
+    // Spawn timers (harder density in Level 2+)
     rockTimer -= dt;
     if (rockTimer <= 0) {
       spawnRock();
-      rockTimer = 2.6 + Math.random() * 2.2;
+      rockTimer = stage >= 2 ? 1.7 + Math.random() * 1.4 : 2.6 + Math.random() * 2.2;
     }
 
     hillTimer -= dt;
     if (hillTimer <= 0) {
       spawnHill();
-      hillTimer = 4.2 + Math.random() * 2.6;
+      hillTimer = stage >= 2 ? 2.8 + Math.random() * 1.8 : 4.2 + Math.random() * 2.6;
     }
 
     gapTimer -= dt;
     if (gapTimer <= 0) {
       spawnGap();
-      gapTimer = 5.0 + Math.random() * 3.0;
+      gapTimer = stage >= 2 ? 3.2 + Math.random() * 2.0 : 5.0 + Math.random() * 3.0;
     }
 
     platformTimer -= dt;
@@ -1218,8 +1254,8 @@
     obstacleTimer -= dt;
     if (obstacleTimer <= 0) {
       spawnObstacle();
-      const baseGap = Math.max(1.25, 2.35 - (stage - 1) * 0.14);
-      obstacleTimer = baseGap + Math.random() * 0.65;
+      const baseGap = Math.max(1.05, 2.35 - (stage - 1) * 0.3);
+      obstacleTimer = baseGap + Math.random() * 0.55;
     }
 
     collectibleTimer -= dt;
@@ -1244,7 +1280,7 @@
     fertileTimer -= dt;
     if (fertileTimer <= 0) {
       spawnFertileSpot();
-      fertileTimer = 5.5 + Math.random() * 3.0;
+      fertileTimer = stage >= 2 ? 3.4 + Math.random() * 2.0 : 5.5 + Math.random() * 3.0;
     }
 
     // Update fertile soil locations & transport/planting delivery
