@@ -302,12 +302,16 @@
     down: false,
   };
 
-  // World entities
+  // World scene layers & entities
   let clouds = [];
   let treesFar = [];
+  let treesMid = [];
   let flowers = [];
   let motes = [];
   let grassBlades = [];
+  let soilPebbles = [];
+  let rocks = [];
+  let platforms = [];
   let obstacles = [];
   let collectibles = [];
   let updrafts = [];
@@ -320,6 +324,8 @@
   let collectibleTimer = 0.8;
   let updraftTimer = 4.2;
   let birdTimer = 6.5;
+  let rockTimer = 2.6;
+  let platformTimer = 1.8;
   let nextClearingDist = STAGE_LENGTH;
 
   // =========================================================================
@@ -362,6 +368,28 @@
       w: 16 + Math.random() * 18,
       kind: Math.random() < 0.55 ? "pine" : "round",
     }));
+
+    treesMid = Array.from({ length: 7 }, (_, i) => ({
+      x: (i / 7) * (width + 320) + 40,
+      trunkH: 76 + Math.random() * 54,
+      trunkW: 12 + Math.random() * 8,
+      canopyR: 34 + Math.random() * 20,
+      kind: pick(["oak", "birch", "pine"]),
+      swayOffset: Math.random() * Math.PI * 2,
+    }));
+
+    soilPebbles = Array.from({ length: 38 }, () => ({
+      x: Math.random() * (width + 120),
+      yOffset: 16 + Math.random() * Math.max(12, groundHeight - 24),
+      rx: 3 + Math.random() * 5.5,
+      ry: 2 + Math.random() * 3,
+      rot: (Math.random() - 0.5) * 0.6,
+      shade: pick(["rgba(88, 60, 38, 0.55)", "rgba(116, 84, 56, 0.5)", "rgba(66, 44, 28, 0.5)"]),
+    }));
+
+    if (rocks.length === 0 && platforms.length === 0) {
+      seedInitialTerrain();
+    }
 
     flowers = Array.from({ length: 22 }, () => ({
       x: Math.random() * (width + 180),
@@ -447,8 +475,11 @@
     seed.breezeEnergy = 100;
     seed.invulnTimer = 0;
     seed.squash = 0;
+    seed.onGround = false;
     seed.trail = [];
 
+    rocks = [];
+    platforms = [];
     obstacles = [];
     collectibles = [];
     updrafts = [];
@@ -457,10 +488,14 @@
     floatingTexts = [];
     bloomClearings = [];
 
-    obstacleTimer = 1.5;
+    seedInitialTerrain();
+
+    obstacleTimer = 1.9;
     collectibleTimer = 0.7;
     updraftTimer = 3.8;
     birdTimer = 7.0;
+    rockTimer = 2.4;
+    platformTimer = 1.6;
 
     renderPetalsHUD();
     updateHUD();
@@ -679,6 +714,66 @@
     });
   }
 
+  function seedInitialTerrain() {
+    const playableH = height - groundHeight;
+    // Place visible rocks and platforms across the initial scene
+    const initialRocks = [
+      { x: width * 0.42, w: 54, h: 32 },
+      { x: width * 0.78, w: 66, h: 38 },
+    ];
+    for (const r of initialRocks) {
+      rocks.push({
+        x: r.x,
+        w: r.w,
+        h: r.h,
+        mossOffset: Math.random() * 6,
+        variant: Math.random(),
+      });
+    }
+
+    const initialPlatforms = [
+      { x: width * 0.16, y: playableH * 0.62, w: 120, kind: "branch" },
+      { x: width * 0.52, y: playableH * 0.46, w: 132, kind: "stone" },
+      { x: width * 0.82, y: playableH * 0.66, w: 112, kind: "branch" },
+    ];
+    for (const p of initialPlatforms) {
+      platforms.push({
+        x: p.x,
+        y: Math.max(96, Math.min(playableH - 58, p.y)),
+        w: p.w,
+        h: 18,
+        kind: p.kind,
+        leafPhase: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  function spawnRock() {
+    const w = 44 + Math.random() * 34;
+    const h = 26 + Math.random() * 20;
+    rocks.push({
+      x: width + w + 24,
+      w,
+      h,
+      mossOffset: Math.random() * 8,
+      variant: Math.random(),
+    });
+  }
+
+  function spawnPlatform() {
+    const playableH = height - groundHeight;
+    const w = 96 + Math.random() * 56;
+    const y = 98 + Math.random() * Math.max(60, playableH - 165);
+    platforms.push({
+      x: width + 40,
+      y,
+      w,
+      h: 18,
+      kind: Math.random() < 0.58 ? "branch" : "stone",
+      leafPhase: Math.random() * Math.PI * 2,
+    });
+  }
+
   // =========================================================================
   // Update Loop
   // =========================================================================
@@ -785,34 +880,11 @@
       });
     }
 
-    // Move seed
+    // Move seed and resolve all physical collision boundaries
+    const prevY = seed.y;
     seed.x += seed.vx * dt;
     seed.y += seed.vy * dt;
-
-    // Keep seed inside the playable game screen
-    const minX = seed.radius + 16;
-    const maxX = Math.max(minX + 40, width - seed.radius - 16);
-    if (seed.x < minX) {
-      seed.x = minX;
-      if (seed.vx < 0) seed.vx = 0;
-    } else if (seed.x > maxX) {
-      seed.x = maxX;
-      if (seed.vx > 0) seed.vx = 0;
-    }
-
-    // Top sky boundary
-    const minY = seed.radius + 22;
-    if (seed.y < minY) {
-      seed.y = minY;
-      if (seed.vy < 0) seed.vy = 0;
-    }
-
-    // Bottom meadow grass boundary (soft cushion)
-    const groundY = height - groundHeight - seed.radius - 2;
-    if (seed.y > groundY) {
-      seed.y = groundY;
-      if (seed.vy > 0) seed.vy = 0;
-    }
+    resolveWorldCollisions(prevY);
 
     // Organic tilt & wing phase
     const targetAngle = Math.max(-0.45, Math.min(0.45, seed.vy * 0.0014 + seed.vx * 0.0009));
@@ -821,6 +893,18 @@
     updateTrail(dt, speed);
 
     // Spawn timers
+    rockTimer -= dt;
+    if (rockTimer <= 0) {
+      spawnRock();
+      rockTimer = 2.6 + Math.random() * 2.2;
+    }
+
+    platformTimer -= dt;
+    if (platformTimer <= 0) {
+      spawnPlatform();
+      platformTimer = 1.9 + Math.random() * 1.4;
+    }
+
     obstacleTimer -= dt;
     if (obstacleTimer <= 0) {
       spawnObstacle();
@@ -845,6 +929,20 @@
       spawnBird();
       const minB = Math.max(3.4, 7.2 - (stage - 1) * 0.6);
       birdTimer = minB + Math.random() * 3.2;
+    }
+
+    // Update rocks (solid terrain)
+    for (let i = rocks.length - 1; i >= 0; i--) {
+      const r = rocks[i];
+      r.x -= speed * dt;
+      if (r.x + r.w < -60) rocks.splice(i, 1);
+    }
+
+    // Update platforms (wooden branches & mossy stones)
+    for (let i = platforms.length - 1; i >= 0; i--) {
+      const p = platforms[i];
+      p.x -= speed * dt;
+      if (p.x + p.w < -60) platforms.splice(i, 1);
     }
 
     // Update obstacles + collision
@@ -971,6 +1069,20 @@
       }
     }
 
+    for (const t of treesMid) {
+      t.x -= worldSpeed * 0.62 * dt;
+      if (t.x < -110) {
+        t.x = width + 100 + Math.random() * 140;
+      }
+    }
+
+    for (const sp of soilPebbles) {
+      sp.x -= worldSpeed * dt;
+      if (sp.x < -20) {
+        sp.x = width + 20 + Math.random() * 80;
+      }
+    }
+
     for (const f of flowers) {
       f.x -= worldSpeed * dt;
       if (f.x < -40) {
@@ -1017,8 +1129,91 @@
     return dx * dx + dy * dy < r * r;
   }
 
+  function resolveCircleRect(rx, ry, rw, rh) {
+    const closestX = Math.max(rx, Math.min(seed.x, rx + rw));
+    const closestY = Math.max(ry, Math.min(seed.y, ry + rh));
+    const dx = seed.x - closestX;
+    const dy = seed.y - closestY;
+    const distSq = dx * dx + dy * dy;
+
+    if (distSq >= seed.radius * seed.radius) return false;
+
+    if (distSq > 0.0001) {
+      const dist = Math.sqrt(distSq);
+      const overlap = seed.radius - dist;
+      const nx = dx / dist;
+      const ny = dy / dist;
+      seed.x += nx * overlap;
+      seed.y += ny * overlap;
+
+      const vn = seed.vx * nx + seed.vy * ny;
+      if (vn < 0) {
+        seed.vx -= vn * nx;
+        seed.vy -= vn * ny;
+      }
+      if (ny < -0.5) seed.onGround = true;
+    } else {
+      // Fallback if center is inside rect: push upward out of top
+      seed.y = ry - seed.radius;
+      if (seed.vy > 0) seed.vy = 0;
+      seed.onGround = true;
+    }
+    return true;
+  }
+
+  function resolveWorldCollisions(prevY) {
+    seed.onGround = false;
+    const groundTopY = height - groundHeight;
+
+    // 1. Platform top-surface collision (semi-solid: land on top, press Down/S to drop through)
+    if (seed.vy >= 0 && !keys.down) {
+      for (const p of platforms) {
+        const horizOverlap =
+          seed.x + seed.radius * 0.6 > p.x + 4 &&
+          seed.x - seed.radius * 0.6 < p.x + p.w - 4;
+        if (horizOverlap && prevY + seed.radius <= p.y + 10 && seed.y + seed.radius >= p.y) {
+          seed.y = p.y - seed.radius;
+          seed.vy = 0;
+          seed.onGround = true;
+          break;
+        }
+      }
+    }
+
+    // 2. Rock solid physical collision boundaries
+    for (const r of rocks) {
+      const rockTop = groundTopY - r.h;
+      resolveCircleRect(r.x + 5, rockTop + 5, r.w - 10, r.h - 4);
+    }
+
+    // 3. Soil & grass floor boundary
+    const floorY = groundTopY - seed.radius - 2;
+    if (seed.y > floorY) {
+      seed.y = floorY;
+      if (seed.vy > 0) seed.vy = 0;
+      seed.onGround = true;
+    }
+
+    // 4. Screen perimeter boundaries
+    const minX = seed.radius + 14;
+    const maxX = Math.max(minX + 40, width - seed.radius - 14);
+    if (seed.x < minX) {
+      seed.x = minX;
+      if (seed.vx < 0) seed.vx = 0;
+    } else if (seed.x > maxX) {
+      seed.x = maxX;
+      if (seed.vx > 0) seed.vx = 0;
+    }
+
+    const minY = seed.radius + 20;
+    if (seed.y < minY) {
+      seed.y = minY;
+      if (seed.vy < 0) seed.vy = 0;
+    }
+  }
+
   // =========================================================================
-  // Rendering
+  // Rendering (Organized by Scene Layer)
   // =========================================================================
   function render() {
     const palette = getBlendedPalette(biomeProgress);
@@ -1030,18 +1225,32 @@
       ctx.translate(sx, sy);
     }
 
+    // 1. Atmosphere
     drawSkyAndSun(palette);
     drawClouds(palette);
-    drawParallaxHills(palette);
     drawMotes(palette);
-    drawUpdrafts();
+
+    // 2. Background & Midground Nature
+    drawParallaxHills(palette);
+    drawMidgroundTrees();
+
+    // 3. Playable Terrain & Structures
     drawBloomClearings();
+    drawPlatforms();
+    drawRocks();
+    drawSoilAndGrass(palette);
+
+    // 4. Interactive Elements
+    drawUpdrafts();
     drawObstacles();
     drawCollectibles();
     drawBirds();
-    drawGround(palette);
+
+    // 5. Player Character
     drawSeedTrail();
     drawSeed();
+
+    // 6. Foreground FX
     drawParticles();
     drawFloatingTexts();
 
@@ -1169,17 +1378,200 @@
     ctx.globalAlpha = 1;
   }
 
-  function drawGround(p) {
-    const topY = height - groundHeight;
-    const gGrad = ctx.createLinearGradient(0, topY, 0, height);
-    gGrad.addColorStop(0, p.groundTop);
-    gGrad.addColorStop(1, p.groundBot);
-    ctx.fillStyle = gGrad;
-    ctx.fillRect(0, topY, width, groundHeight);
+  function drawMidgroundTrees() {
+    const groundY = height - groundHeight;
+    for (const t of treesMid) {
+      const sway = Math.sin(worldTime * 1.4 + t.swayOffset) * 3;
+      const baseX = t.x;
+      const topY = groundY - t.trunkH;
 
-    // Highlight rim
-    ctx.fillStyle = "rgba(182, 228, 120, 0.35)";
-    ctx.fillRect(0, topY, width, 4);
+      // Trunk & roots
+      ctx.fillStyle = t.kind === "birch" ? "#d6cfc2" : "#6c4b32";
+      ctx.beginPath();
+      ctx.moveTo(baseX - t.trunkW * 0.72, groundY + 4);
+      ctx.quadraticCurveTo(baseX - t.trunkW * 0.45, groundY - t.trunkH * 0.5, baseX - t.trunkW * 0.35 + sway * 0.4, topY);
+      ctx.lineTo(baseX + t.trunkW * 0.35 + sway * 0.4, topY);
+      ctx.quadraticCurveTo(baseX + t.trunkW * 0.45, groundY - t.trunkH * 0.5, baseX + t.trunkW * 0.72, groundY + 4);
+      ctx.closePath();
+      ctx.fill();
+
+      if (t.kind === "birch") {
+        ctx.fillStyle = "rgba(70, 62, 54, 0.35)";
+        ctx.fillRect(baseX - 3, groundY - t.trunkH * 0.72, 6, 2.5);
+        ctx.fillRect(baseX - 4, groundY - t.trunkH * 0.42, 7, 2.5);
+      }
+
+      // Canopy
+      if (t.kind === "pine") {
+        for (let layer = 0; layer < 3; layer++) {
+          const ly = topY + layer * 22;
+          const lw = t.canopyR * (0.85 + layer * 0.25);
+          ctx.fillStyle = layer === 0 ? "#4f8d46" : layer === 1 ? "#427c3b" : "#366931";
+          ctx.beginPath();
+          ctx.moveTo(baseX + sway, ly - 34);
+          ctx.lineTo(baseX - lw + sway * 0.5, ly + 10);
+          ctx.lineTo(baseX + lw + sway * 0.5, ly + 10);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else {
+        const cx = baseX + sway * 0.7;
+        const cy = topY - 4;
+        ctx.fillStyle = t.kind === "birch" ? "#68a84a" : "#4b8a40";
+        ctx.beginPath();
+        ctx.arc(cx - t.canopyR * 0.45, cy + 6, t.canopyR * 0.65, 0, Math.PI * 2);
+        ctx.arc(cx + t.canopyR * 0.45, cy + 6, t.canopyR * 0.62, 0, Math.PI * 2);
+        ctx.arc(cx, cy - t.canopyR * 0.25, t.canopyR * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "rgba(154, 214, 102, 0.32)";
+        ctx.beginPath();
+        ctx.arc(cx - t.canopyR * 0.18, cy - t.canopyR * 0.35, t.canopyR * 0.46, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  function drawRocks() {
+    const groundY = height - groundHeight;
+    for (const r of rocks) {
+      const topY = groundY - r.h;
+      const cx = r.x + r.w * 0.5;
+
+      // Ground contact shadow
+      ctx.fillStyle = "rgba(28, 46, 24, 0.26)";
+      ctx.beginPath();
+      ctx.ellipse(cx, groundY + 2, r.w * 0.52, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Main boulder body
+      const rockGrad = ctx.createLinearGradient(r.x, topY, r.x + r.w, groundY);
+      rockGrad.addColorStop(0, "#979c94");
+      rockGrad.addColorStop(0.55, "#747a73");
+      rockGrad.addColorStop(1, "#525751");
+      ctx.fillStyle = rockGrad;
+      ctx.strokeStyle = "#454a44";
+      ctx.lineWidth = 1.6;
+
+      ctx.beginPath();
+      ctx.moveTo(r.x + 4, groundY + 2);
+      ctx.quadraticCurveTo(r.x, topY + r.h * 0.35, r.x + r.w * 0.28, topY + 2);
+      ctx.quadraticCurveTo(cx + r.w * 0.1, topY - 4, r.x + r.w * 0.78, topY + 6);
+      ctx.quadraticCurveTo(r.x + r.w, topY + r.h * 0.45, r.x + r.w - 3, groundY + 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Sunlit highlight & moss cap
+      ctx.fillStyle = "rgba(224, 230, 218, 0.28)";
+      ctx.beginPath();
+      ctx.ellipse(r.x + r.w * 0.36, topY + r.h * 0.28, r.w * 0.2, r.h * 0.14, -0.25, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#629e44";
+      ctx.beginPath();
+      ctx.ellipse(r.x + r.w * 0.38 + r.mossOffset * 0.3, topY + 4, r.w * 0.26, 5.5, -0.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawPlatforms() {
+    for (const p of platforms) {
+      const sway = Math.sin(worldTime * 2.2 + p.leafPhase) * 2.5;
+      if (p.kind === "branch") {
+        // Wooden branch platform
+        const barkGrad = ctx.createLinearGradient(p.x, p.y, p.x, p.y + p.h);
+        barkGrad.addColorStop(0, "#8a623f");
+        barkGrad.addColorStop(1, "#593c23");
+        ctx.fillStyle = barkGrad;
+        ctx.strokeStyle = "#422b18";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(p.x, p.y, p.w, p.h, 9);
+        ctx.fill();
+        ctx.stroke();
+
+        // Lush moss strip on top
+        ctx.fillStyle = "#6db34c";
+        ctx.beginPath();
+        ctx.roundRect(p.x + 6, p.y - 2, p.w - 12, 6, 4);
+        ctx.fill();
+
+        // Sprouting leaves on ends
+        ctx.fillStyle = "#76bf52";
+        ctx.beginPath();
+        ctx.ellipse(p.x + p.w - 6, p.y + 4, 10, 4.5, 0.35 + sway * 0.03, 0, Math.PI * 2);
+        ctx.ellipse(p.x + 8, p.y + 10, 8, 4, -0.4 - sway * 0.03, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Mossy stone ledge platform
+        const stoneGrad = ctx.createLinearGradient(p.x, p.y, p.x, p.y + p.h);
+        stoneGrad.addColorStop(0, "#8f978e");
+        stoneGrad.addColorStop(1, "#5d645c");
+        ctx.fillStyle = stoneGrad;
+        ctx.strokeStyle = "#464c45";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(p.x, p.y, p.w, p.h, [6, 6, 10, 10]);
+        ctx.fill();
+        ctx.stroke();
+
+        // Soft moss cushion on top
+        ctx.fillStyle = "#64a648";
+        ctx.beginPath();
+        ctx.roundRect(p.x + 4, p.y - 2, p.w - 8, 6.5, 4);
+        ctx.fill();
+      }
+    }
+  }
+
+  function drawSoilAndGrass(p) {
+    const topY = height - groundHeight;
+    const turfH = Math.min(18, Math.round(groundHeight * 0.26));
+
+    // Deep layered soil earth
+    const soilGrad = ctx.createLinearGradient(0, topY + turfH - 4, 0, height);
+    soilGrad.addColorStop(0, "#755033");
+    soilGrad.addColorStop(0.45, "#593b24");
+    soilGrad.addColorStop(1, "#3d2717");
+    ctx.fillStyle = soilGrad;
+    ctx.fillRect(0, topY + turfH - 4, width, groundHeight - turfH + 4);
+
+    // Embedded soil pebbles
+    for (const sp of soilPebbles) {
+      ctx.save();
+      ctx.translate(sp.x, topY + sp.yOffset);
+      ctx.rotate(sp.rot);
+      ctx.fillStyle = sp.shade;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, sp.rx, sp.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Lush grass turf cap
+    const turfGrad = ctx.createLinearGradient(0, topY, 0, topY + turfH);
+    turfGrad.addColorStop(0, p.groundTop);
+    turfGrad.addColorStop(1, p.groundBot);
+    ctx.fillStyle = turfGrad;
+    ctx.fillRect(0, topY, width, turfH);
+
+    // Grass-to-soil wavy edge
+    ctx.fillStyle = p.groundBot;
+    ctx.beginPath();
+    ctx.moveTo(0, topY + turfH);
+    for (let x = 0; x <= width + 24; x += 24) {
+      const wave = Math.sin((x + scrollX) * 0.06) * 3;
+      ctx.lineTo(x, topY + turfH + wave);
+    }
+    ctx.lineTo(width, topY + turfH - 6);
+    ctx.lineTo(0, topY + turfH - 6);
+    ctx.closePath();
+    ctx.fill();
+
+    // Sunlit top grass rim
+    ctx.fillStyle = "rgba(190, 236, 128, 0.4)";
+    ctx.fillRect(0, topY, width, 3);
 
     // Swaying grass blades along the ridge
     ctx.lineCap = "round";
@@ -1195,12 +1587,12 @@
 
     // Little meadow wildflowers
     for (const f of flowers) {
-      const fy = topY + f.offsetY;
+      const fy = topY + Math.min(turfH - 2, f.offsetY * 0.35);
       const sway = Math.sin(worldTime * 2 + f.swayOffset) * 2.2;
-      ctx.strokeStyle = "rgba(42, 82, 34, 0.6)";
+      ctx.strokeStyle = "rgba(42, 82, 34, 0.65)";
       ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.moveTo(f.x, fy + 8);
+      ctx.moveTo(f.x, fy + 7);
       ctx.lineTo(f.x + sway, fy);
       ctx.stroke();
 
