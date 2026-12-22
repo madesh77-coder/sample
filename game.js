@@ -337,8 +337,8 @@
 
     groundHeight = Math.max(58, Math.min(86, Math.round(height * 0.14)));
 
-    if (seed.x > width * 0.7) {
-      seed.x = width * 0.24;
+    if (seed.x > width - seed.radius - 16) {
+      seed.x = width - seed.radius - 16;
     }
     if (seed.y > height - groundHeight - seed.radius) {
       seed.y = height - groundHeight - seed.radius - 10;
@@ -726,31 +726,35 @@
     // Update ambient layers
     updateAmbient(dt, speed);
 
-    // Seed horizontal steering
-    const steerAccel = 720;
-    if (keys.left) seed.vx -= steerAccel * dt;
-    if (keys.right) seed.vx += steerAccel * dt;
-    if (!keys.left && !keys.right) {
-      seed.vx *= Math.pow(0.06, dt);
-    }
-    seed.vx = Math.max(-240, Math.min(240, seed.vx));
-
-    // Gentle upward hold option
-    if (keys.up && seed.breezeEnergy > 6) {
-      seed.vy -= 430 * dt;
-      seed.breezeEnergy = Math.max(0, seed.breezeEnergy - 22 * dt);
-    }
-    if (keys.down) {
-      seed.vy += 320 * dt;
+    // Seed 4-directional movement (Arrow keys & WASD)
+    let moveX = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    let moveY = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
+    if (moveX !== 0 && moveY !== 0) {
+      const inv = 1 / Math.SQRT2;
+      moveX *= inv;
+      moveY *= inv;
     }
 
-    // Natural gravity + gentle floaty terminal velocity
-    const gravity = seed.vy > 0 ? 330 : 390;
-    seed.vy += gravity * dt;
-    seed.vy = Math.max(-340, Math.min(265, seed.vy));
+    const moveAccel = 1150;
+    const maxSpeed = 270;
+    if (moveX !== 0) {
+      seed.vx += moveX * moveAccel * dt;
+    } else {
+      seed.vx *= Math.pow(0.02, dt);
+    }
+    seed.vx = Math.max(-maxSpeed, Math.min(maxSpeed, seed.vx));
+
+    if (moveY !== 0) {
+      seed.vy += moveY * moveAccel * dt;
+    } else {
+      // Gentle buoyant float when no vertical key is held
+      seed.vy += 95 * dt;
+      seed.vy *= Math.pow(0.18, dt);
+    }
+    seed.vy = Math.max(-maxSpeed, Math.min(maxSpeed, seed.vy));
 
     // Breeze energy slowly recharges in the air
-    seed.breezeEnergy = Math.min(100, seed.breezeEnergy + 18 * dt);
+    seed.breezeEnergy = Math.min(100, seed.breezeEnergy + 22 * dt);
     if (seed.flutterCooldown > 0) seed.flutterCooldown -= dt;
     if (seed.invulnTimer > 0) seed.invulnTimer -= dt;
     if (seed.squash > 0) seed.squash = Math.max(0, seed.squash - dt * 1.8);
@@ -761,7 +765,7 @@
       const u = updrafts[i];
       u.x -= speed * dt;
       if (seed.x > u.x && seed.x < u.x + u.w && seed.y < height - groundHeight) {
-        seed.vy -= u.strength * dt;
+        seed.vy -= u.strength * 0.55 * dt;
         seed.breezeEnergy = Math.min(100, seed.breezeEnergy + 42 * dt);
         inUpdraft = true;
       }
@@ -785,29 +789,29 @@
     seed.x += seed.vx * dt;
     seed.y += seed.vy * dt;
 
-    // Horizontal screen bounds
-    const minX = 42;
-    const maxX = Math.max(minX + 100, width * 0.62);
+    // Keep seed inside the playable game screen
+    const minX = seed.radius + 16;
+    const maxX = Math.max(minX + 40, width - seed.radius - 16);
     if (seed.x < minX) {
       seed.x = minX;
-      seed.vx = 0;
+      if (seed.vx < 0) seed.vx = 0;
     } else if (seed.x > maxX) {
       seed.x = maxX;
-      seed.vx = 0;
+      if (seed.vx > 0) seed.vx = 0;
     }
 
-    // Ceiling soft cushion
-    if (seed.y < seed.radius + 14) {
-      seed.y = seed.radius + 14;
-      if (seed.vy < 0) seed.vy = 20;
+    // Top sky boundary
+    const minY = seed.radius + 22;
+    if (seed.y < minY) {
+      seed.y = minY;
+      if (seed.vy < 0) seed.vy = 0;
     }
 
-    // Ground bounce / damage
-    const groundY = height - groundHeight - seed.radius;
+    // Bottom meadow grass boundary (soft cushion)
+    const groundY = height - groundHeight - seed.radius - 2;
     if (seed.y > groundY) {
       seed.y = groundY;
-      seed.vy = -175;
-      damageSeed("Your seed brushed down too hard on the mossy floor.");
+      if (seed.vy > 0) seed.vy = 0;
     }
 
     // Organic tilt & wing phase
