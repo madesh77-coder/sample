@@ -14,6 +14,8 @@
   const carriedValue = document.getElementById("carriedValue");
   const stageValue = document.getElementById("stageValue");
   const breezeFill = document.getElementById("breezeFill");
+  const windArrow = document.getElementById("windArrow");
+  const windLabel = document.getElementById("windLabel");
   const petalsContainer = document.getElementById("petalsContainer");
   const biomeLabel = document.getElementById("biomeLabel");
   const distanceValue = document.getElementById("distanceValue");
@@ -298,6 +300,30 @@
     trail: [],
     wingPhase: 0,
   };
+
+  // Dynamic Wind System
+  const WIND_PRESETS = [
+    { vx: 78, vy: 0, label: "E" },
+    { vx: 66, vy: -52, label: "NE" },
+    { vx: 0, vy: -76, label: "N" },
+    { vx: -66, vy: -52, label: "NW" },
+    { vx: -78, vy: 0, label: "W" },
+    { vx: -62, vy: 48, label: "SW" },
+    { vx: 62, vy: 48, label: "SE" },
+  ];
+
+  const wind = {
+    vx: 68,
+    vy: -24,
+    targetVx: 68,
+    targetVy: -24,
+    angle: Math.atan2(-24, 68),
+    strength: 72,
+    timer: 5.5,
+    label: "E",
+  };
+
+  let windArrows = [];
 
   // Input tracking
   const keys = {

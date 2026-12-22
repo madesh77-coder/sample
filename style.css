@@ -139,6 +139,27 @@ body {
   transition: width 0.08s linear;
 }
 
+.wind-pill {
+  gap: 7px;
+}
+
+.wind-arrow-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(91, 163, 76, 0.16);
+  color: var(--leaf-dark);
+  transition: transform 0.18s ease;
+}
+
+.wind-label {
+  font-size: 0.84rem;
+  min-width: 2.2ch;
+}
+
 .petals-pill {
   gap: 6px;
   padding: 7px 12px;
