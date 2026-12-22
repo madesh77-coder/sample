@@ -278,6 +278,8 @@
   let seedCount = 0;
   let plantedCount = 0;
   let timeRemaining = ROUND_TIME;
+  let tutorialStep = 0; // 0: move, 1: collect, 2: plant, 3: complete
+  let tutorialDoneTimer = 0;
   let bestScore = loadBestScore();
   let stage = 1;
   let distance = 0;
@@ -517,6 +519,8 @@
     seedCount = 0;
     plantedCount = 0;
     timeRemaining = ROUND_TIME;
+    tutorialStep = 0;
+    tutorialDoneTimer = 0;
     stage = 1;
     distance = 0;
     lives = maxLives;
@@ -565,15 +569,15 @@
 
     seedInitialTerrain();
 
-    obstacleTimer = 1.9;
+    obstacleTimer = 4.2;
     collectibleTimer = 0.7;
-    updraftTimer = 3.8;
-    birdTimer = 7.0;
-    rockTimer = 2.4;
-    hillTimer = 4.0;
-    gapTimer = 5.2;
+    updraftTimer = 3.2;
+    birdTimer = 10.5;
+    rockTimer = 3.2;
+    hillTimer = 4.6;
+    gapTimer = 8.0;
     platformTimer = 1.6;
-    fertileTimer = 4.8;
+    fertileTimer = 4.0;
 
     renderPetalsHUD();
     updateHUD();
@@ -1019,8 +1023,26 @@
       return;
     }
 
-    // Difficulty progression
-    const targetSpeed = 175 + Math.min(130, (stage - 1) * 20 + distance * 0.045);
+    // Training progression (Level 1 / Meadow 1)
+    if (stage === 1) {
+      if (tutorialStep === 0 && (keys.left || keys.right || keys.up || keys.down)) {
+        tutorialStep = 1;
+      }
+      if (tutorialStep === 1 && seedCount > 0) {
+        tutorialStep = 2;
+      }
+      if (tutorialStep === 2 && plantedCount > 0) {
+        tutorialStep = 3;
+        tutorialDoneTimer = 4.0;
+      }
+      if (tutorialStep === 3 && tutorialDoneTimer > 0) {
+        tutorialDoneTimer = Math.max(0, tutorialDoneTimer - dt);
+      }
+    }
+
+    // Difficulty progression (gentle pace in Level 1 training)
+    const targetSpeed =
+      stage === 1 ? 145 : 175 + Math.min(130, (stage - 1) * 20 + distance * 0.045);
     speed = lerp(speed, targetSpeed, dt * 1.2);
     scrollX += speed * dt;
     distance += (speed * dt) / 14;
@@ -1651,9 +1673,10 @@
     drawCarriedSeeds();
     drawSeed();
 
-    // 6. Foreground FX
+    // 6. Foreground FX & Training Guide
     drawParticles();
     drawFloatingTexts();
+    drawTrainingGuide();
 
     ctx.restore();
   }
@@ -2644,6 +2667,42 @@
       ctx.fill();
     }
     ctx.globalAlpha = 1;
+  }
+
+  function drawTrainingGuide() {
+    if (state !== STATES.PLAYING || stage !== 1) return;
+    if (tutorialStep === 3 && tutorialDoneTimer <= 0) return;
+
+    const messages = [
+      "Training 1/3: Use Arrow Keys or WASD to move (Space = Breeze Boost)",
+      "Training 2/3: Touch a glowing Seed to collect and carry it",
+      "Training 3/3: Fly over the glowing Fertile Soil to plant your Seed!",
+      "Training Complete! Keep planting seeds & reach the Meadow Clearing!",
+    ];
+    const text = messages[tutorialStep] || "";
+    if (!text) return;
+
+    ctx.save();
+    ctx.font = "700 13px 'Segoe UI', system-ui, sans-serif";
+    const padX = 18;
+    const boxW = Math.min(width - 32, ctx.measureText(text).width + padX * 2);
+    const boxH = 34;
+    const bx = (width - boxW) * 0.5;
+    const by = 74;
+
+    ctx.fillStyle = "rgba(252, 249, 238, 0.9)";
+    ctx.strokeStyle = "rgba(79, 138, 65, 0.45)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, boxW, boxH, 999);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#264223";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, width * 0.5, by + boxH * 0.5);
+    ctx.restore();
   }
 
   function drawFloatingTexts() {
