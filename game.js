@@ -10,6 +10,7 @@
   const hud = document.getElementById("hud");
   const progressWrap = document.getElementById("progressWrap");
   const scoreValue = document.getElementById("scoreValue");
+  const seedsValue = document.getElementById("seedsValue");
   const stageValue = document.getElementById("stageValue");
   const breezeFill = document.getElementById("breezeFill");
   const petalsContainer = document.getElementById("petalsContainer");
@@ -35,6 +36,7 @@
   const finalBestValue = document.getElementById("finalBestValue");
   const finalStageValue = document.getElementById("finalStageValue");
   const finalDistValue = document.getElementById("finalDistValue");
+  const finalSeedsValue = document.getElementById("finalSeedsValue");
   const endMessage = document.getElementById("endMessage");
 
   // =========================================================================
@@ -266,6 +268,7 @@
 
   const STAGE_LENGTH = 260; // meters per meadow clearing
   let score = 0;
+  let seedCount = 0;
   let bestScore = loadBestScore();
   let stage = 1;
   let distance = 0;
@@ -441,6 +444,7 @@
 
   function updateHUD() {
     scoreValue.textContent = String(Math.floor(score));
+    seedsValue.textContent = String(seedCount);
     stageValue.textContent = String(stage);
     breezeFill.style.width = `${Math.max(0, Math.min(100, seed.breezeEnergy))}%`;
     distanceValue.textContent = `${Math.floor(distance)} m`;
@@ -455,6 +459,7 @@
   // =========================================================================
   function resetGame() {
     score = 0;
+    seedCount = 0;
     stage = 1;
     distance = 0;
     lives = maxLives;
@@ -534,6 +539,7 @@
     finalBestValue.textContent = String(bestScore);
     finalStageValue.textContent = String(stage);
     finalDistValue.textContent = `${Math.floor(distance)} m`;
+    finalSeedsValue.textContent = String(seedCount);
     endMessage.textContent = reason;
     startBestValue.textContent = String(bestScore);
     gameOverOverlay.classList.remove("hidden");
@@ -654,7 +660,7 @@
     const pattern = Math.random();
     const baseY = 66 + Math.random() * (playableH - 138);
 
-    if (pattern < 0.62) {
+    if (pattern < 0.42) {
       // Arc of glowing dewdrops
       const count = 3 + Math.floor(Math.random() * 3);
       for (let i = 0; i < count; i++) {
@@ -664,6 +670,26 @@
           r: 11,
           kind: "dew",
           phase: i * 0.6,
+          collected: false,
+        });
+      }
+    } else if (pattern < 0.8) {
+      // Collectible seeds placed in varied heights (sky, mid-air, or near meadow grass)
+      const zone = Math.random();
+      const seedY =
+        zone < 0.34
+          ? 74 + Math.random() * Math.max(40, playableH * 0.25)
+          : zone < 0.68
+            ? playableH * 0.42 + Math.random() * 60
+            : height - groundHeight - 30;
+      const count = 1 + (Math.random() < 0.45 ? 1 : 0);
+      for (let i = 0; i < count; i++) {
+        collectibles.push({
+          x: width + 46 + i * 48,
+          y: seedY - i * 18,
+          r: 12,
+          kind: "seed",
+          phase: Math.random() * Math.PI * 2,
           collected: false,
         });
       }
@@ -737,41 +763,93 @@
       { x: width * 0.82, y: playableH * 0.66, w: 112, kind: "branch" },
     ];
     for (const p of initialPlatforms) {
+      const platY = Math.max(96, Math.min(playableH - 58, p.y));
       platforms.push({
         x: p.x,
-        y: Math.max(96, Math.min(playableH - 58, p.y)),
+        y: platY,
         w: p.w,
         h: 18,
         kind: p.kind,
         leafPhase: Math.random() * Math.PI * 2,
       });
+      // Place a collectible seed perched on each initial platform
+      collectibles.push({
+        x: p.x + p.w * 0.5,
+        y: platY - 22,
+        r: 12,
+        kind: "seed",
+        phase: Math.random() * Math.PI * 2,
+        collected: false,
+      });
     }
+
+    // Place initial collectible seeds above a rock and in the meadow sky
+    collectibles.push(
+      {
+        x: width * 0.42 + 27,
+        y: height - groundHeight - 62,
+        r: 12,
+        kind: "seed",
+        phase: 0.8,
+        collected: false,
+      },
+      {
+        x: width * 0.68,
+        y: playableH * 0.28,
+        r: 12,
+        kind: "seed",
+        phase: 2.1,
+        collected: false,
+      }
+    );
   }
 
   function spawnRock() {
     const w = 44 + Math.random() * 34;
     const h = 26 + Math.random() * 20;
+    const rx = width + w + 24;
     rocks.push({
-      x: width + w + 24,
+      x: rx,
       w,
       h,
       mossOffset: Math.random() * 8,
       variant: Math.random(),
     });
+    if (Math.random() < 0.65) {
+      collectibles.push({
+        x: rx + w * 0.5,
+        y: height - groundHeight - h - 28,
+        r: 12,
+        kind: "seed",
+        phase: Math.random() * Math.PI * 2,
+        collected: false,
+      });
+    }
   }
 
   function spawnPlatform() {
     const playableH = height - groundHeight;
     const w = 96 + Math.random() * 56;
     const y = 98 + Math.random() * Math.max(60, playableH - 165);
+    const px = width + 40;
     platforms.push({
-      x: width + 40,
+      x: px,
       y,
       w,
       h: 18,
       kind: Math.random() < 0.58 ? "branch" : "stone",
       leafPhase: Math.random() * Math.PI * 2,
     });
+    if (Math.random() < 0.75) {
+      collectibles.push({
+        x: px + w * 0.5,
+        y: y - 22,
+        r: 12,
+        kind: "seed",
+        phase: Math.random() * Math.PI * 2,
+        collected: false,
+      });
+    }
   }
 
   // =========================================================================
@@ -966,7 +1044,17 @@
         c.collected = true;
         combo += 1;
         comboTimer = 3.2;
-        if (c.kind === "sun") {
+        if (c.kind === "seed") {
+          seedCount += 1;
+          const pts = 15 + Math.min(20, combo * 2);
+          score += pts;
+          seed.breezeEnergy = Math.min(100, seed.breezeEnergy + 18);
+          audio.dew();
+          spawnBurst(c.x, drawY, "#9ae068", 11, 0.95);
+          spawnBurst(c.x, drawY, "#ffe082", 6, 0.8);
+          addFloatingText(c.x, drawY - 14, `+1 Seed`, "#3b7328");
+          updateHUD();
+        } else if (c.kind === "sun") {
           const pts = 25 + Math.min(25, combo * 2);
           score += pts;
           seed.breezeEnergy = Math.min(100, seed.breezeEnergy + 35);
@@ -1749,7 +1837,44 @@
       ctx.save();
       ctx.translate(c.x, y);
 
-      if (c.kind === "dew") {
+      if (c.kind === "seed") {
+        // Warm glowing collectible seed with tiny sprout leaves
+        const pulse = 1 + Math.sin(worldTime * 4.5 + c.phase) * 0.08;
+        ctx.scale(pulse, pulse);
+
+        const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 24);
+        glow.addColorStop(0, "rgba(184, 238, 122, 0.65)");
+        glow.addColorStop(1, "rgba(184, 238, 122, 0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, 24, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Sprouting leaves
+        ctx.fillStyle = "#76c44e";
+        ctx.strokeStyle = "#3f7a29";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.ellipse(-4.5, -6, 5.5, 2.8, -0.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(4.5, -6, 5.5, 2.8, 0.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Seed body
+        const seedGrad = ctx.createRadialGradient(-2, 1, 1, 0, 3, 8);
+        seedGrad.addColorStop(0, "#f5d487");
+        seedGrad.addColorStop(1, "#9a6632");
+        ctx.fillStyle = seedGrad;
+        ctx.strokeStyle = "#5c3b1b";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(0, 3, 6.2, 8.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (c.kind === "dew") {
         // Soft halo
         const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 22);
         glow.addColorStop(0, "rgba(130, 226, 250, 0.55)");
