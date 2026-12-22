@@ -342,6 +342,8 @@
   let grassBlades = [];
   let soilPebbles = [];
   let rocks = [];
+  let hills = [];
+  let gaps = [];
   let platforms = [];
   let obstacles = [];
   let collectibles = [];
@@ -358,6 +360,8 @@
   let updraftTimer = 4.2;
   let birdTimer = 6.5;
   let rockTimer = 2.6;
+  let hillTimer = 4.2;
+  let gapTimer = 5.4;
   let platformTimer = 1.8;
   let fertileTimer = 4.8;
   let nextClearingDist = STAGE_LENGTH;
@@ -527,6 +531,8 @@
     seed.trail = [];
 
     rocks = [];
+    hills = [];
+    gaps = [];
     platforms = [];
     obstacles = [];
     collectibles = [];
@@ -554,6 +560,8 @@
     updraftTimer = 3.8;
     birdTimer = 7.0;
     rockTimer = 2.4;
+    hillTimer = 4.0;
+    gapTimer = 5.2;
     platformTimer = 1.6;
     fertileTimer = 4.8;
 
@@ -858,7 +866,7 @@
       }
     );
 
-    // Place an initial fertile location in the meadow
+    // Place an initial fertile location, hill, and gap in the meadow
     fertileSpots.push({
       x: width * 0.64,
       w: 84,
@@ -866,6 +874,48 @@
       flowers: [],
       pulsePhase: 0,
     });
+
+    hills.push({
+      x: width * 0.28,
+      w: 150,
+      h: 44,
+    });
+
+    gaps.push({
+      x: width * 0.88,
+      w: 82,
+    });
+  }
+
+  function isSpanClear(x, w) {
+    for (const g of gaps) {
+      if (x < g.x + g.w + 30 && x + w + 30 > g.x) return false;
+    }
+    for (const h of hills) {
+      if (x < h.x + h.w + 20 && x + w + 20 > h.x) return false;
+    }
+    for (const fs of fertileSpots) {
+      if (x < fs.x + fs.w * 0.5 + 24 && x + w + 24 > fs.x - fs.w * 0.5) return false;
+    }
+    return true;
+  }
+
+  function spawnHill() {
+    const w = 130 + Math.random() * 80;
+    const h = 34 + Math.random() * 28;
+    const x = width + 40;
+    if (!isSpanClear(x, w)) return;
+    hills.push({ x, w, h });
+  }
+
+  function spawnGap() {
+    const w = 72 + Math.random() * 44;
+    const x = width + 40;
+    if (!isSpanClear(x, w)) return;
+    for (const r of rocks) {
+      if (x < r.x + r.w + 24 && x + w + 24 > r.x) return;
+    }
+    gaps.push({ x, w });
   }
 
   function spawnFertileSpot() {
@@ -882,6 +932,9 @@
     const w = 44 + Math.random() * 34;
     const h = 26 + Math.random() * 20;
     const rx = width + w + 24;
+    for (const g of gaps) {
+      if (rx < g.x + g.w + 20 && rx + w + 20 > g.x) return;
+    }
     rocks.push({
       x: rx,
       w,
@@ -1073,6 +1126,18 @@
       rockTimer = 2.6 + Math.random() * 2.2;
     }
 
+    hillTimer -= dt;
+    if (hillTimer <= 0) {
+      spawnHill();
+      hillTimer = 4.2 + Math.random() * 2.6;
+    }
+
+    gapTimer -= dt;
+    if (gapTimer <= 0) {
+      spawnGap();
+      gapTimer = 5.0 + Math.random() * 3.0;
+    }
+
     platformTimer -= dt;
     if (platformTimer <= 0) {
       spawnPlatform();
@@ -1162,6 +1227,19 @@
       if (fs.x + fs.w < -60) fertileSpots.splice(i, 1);
     }
 
+    // Update hills & gaps
+    for (let i = hills.length - 1; i >= 0; i--) {
+      const h = hills[i];
+      h.x -= speed * dt;
+      if (h.x + h.w < -60) hills.splice(i, 1);
+    }
+
+    for (let i = gaps.length - 1; i >= 0; i--) {
+      const g = gaps[i];
+      g.x -= speed * dt;
+      if (g.x + g.w < -60) gaps.splice(i, 1);
+    }
+
     // Update rocks (solid terrain)
     for (let i = rocks.length - 1; i >= 0; i--) {
       const r = rocks[i];
@@ -1176,11 +1254,11 @@
       if (p.x + p.w < -60) platforms.splice(i, 1);
     }
 
-    // Update obstacles + collision
+    // Update obstacles + solid collision (prevent passing through)
     for (let i = obstacles.length - 1; i >= 0; i--) {
       const o = obstacles[i];
       o.x -= speed * dt;
-      if (circleRectHit(seed.x, seed.y, seed.radius - 2, o.x + 5, o.y + 4, o.w - 10, o.h - 8)) {
+      if (resolveCircleRect(o.x + 4, o.y + 3, o.w - 8, o.h - 6)) {
         damageSeed("Your seed got tangled in a thorny bramble.");
       }
       if (o.x + o.w < -50) obstacles.splice(i, 1);
@@ -1444,12 +1522,55 @@
       resolveCircleRect(r.x + 5, rockTop + 5, r.w - 10, r.h - 4);
     }
 
-    // 3. Soil & grass floor boundary
-    const floorY = groundTopY - seed.radius - 2;
-    if (seed.y > floorY) {
-      seed.y = floorY;
-      if (seed.vy > 0) seed.vy = 0;
-      seed.onGround = true;
+    // 3. Playable foreground hill collision boundaries (sloped solid dome)
+    for (const h of hills) {
+      if (seed.x + seed.radius > h.x && seed.x - seed.radius < h.x + h.w) {
+        const clampedX = Math.max(h.x, Math.min(h.x + h.w, seed.x));
+        const t = (clampedX - h.x) / h.w;
+        const hillY = groundTopY - h.h * Math.sin(t * Math.PI);
+        if (seed.y + seed.radius > hillY) {
+          seed.y = hillY - seed.radius;
+          if (seed.vy > 0) seed.vy = 0;
+          seed.onGround = true;
+        }
+      }
+    }
+
+    // 4. Soil & grass floor boundary (with terrain gaps & cliff wall collisions)
+    let inGap = null;
+    for (const g of gaps) {
+      if (seed.x > g.x + seed.radius * 0.4 && seed.x < g.x + g.w - seed.radius * 0.4) {
+        inGap = g;
+        break;
+      }
+    }
+
+    if (inGap) {
+      // Prevent passing through left/right earthen cliff walls inside the gap
+      if (seed.y + seed.radius > groundTopY + 4) {
+        const leftWall = inGap.x + seed.radius;
+        const rightWall = inGap.x + inGap.w - seed.radius;
+        if (seed.x < leftWall) {
+          seed.x = leftWall;
+          if (seed.vx < 0) seed.vx = 0;
+        } else if (seed.x > rightWall) {
+          seed.x = rightWall;
+          if (seed.vx > 0) seed.vx = 0;
+        }
+      }
+      // Falling deep into a gap causes damage and lifts the seed back up
+      if (seed.y > height + seed.radius) {
+        seed.y = groundTopY - 96;
+        seed.vy = -180;
+        damageSeed("Your seed drifted into a deep meadow chasm.");
+      }
+    } else {
+      const floorY = groundTopY - seed.radius - 2;
+      if (seed.y > floorY) {
+        seed.y = floorY;
+        if (seed.vy > 0) seed.vy = 0;
+        seed.onGround = true;
+      }
     }
 
     // 4. Screen perimeter boundaries
@@ -1496,6 +1617,7 @@
     // 3. Playable Terrain & Structures
     drawBloomClearings();
     drawFertileSpots();
+    drawHills(palette);
     drawPlatforms();
     drawRocks();
     drawSoilAndGrass(palette);
@@ -1820,20 +1942,115 @@
     }
   }
 
+  function isXInGap(x) {
+    for (const g of gaps) {
+      if (x > g.x && x < g.x + g.w) return true;
+    }
+    return false;
+  }
+
+  function drawHills(p) {
+    const groundY = height - groundHeight;
+    for (const h of hills) {
+      // Soil body of hill
+      ctx.fillStyle = "#6c482b";
+      ctx.beginPath();
+      ctx.moveTo(h.x, groundY + 4);
+      const steps = 18;
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const hx = h.x + t * h.w;
+        const hy = groundY - h.h * Math.sin(t * Math.PI);
+        ctx.lineTo(hx, hy + 10);
+      }
+      ctx.lineTo(h.x + h.w, groundY + 4);
+      ctx.closePath();
+      ctx.fill();
+
+      // Lush grass cap along hill crest
+      ctx.fillStyle = p.groundTop;
+      ctx.strokeStyle = p.groundBot;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(h.x, groundY + 2);
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const hx = h.x + t * h.w;
+        const hy = groundY - h.h * Math.sin(t * Math.PI);
+        ctx.lineTo(hx, hy);
+      }
+      for (let i = steps; i >= 0; i--) {
+        const t = i / steps;
+        const hx = h.x + t * h.w;
+        const hy = groundY - h.h * Math.sin(t * Math.PI);
+        ctx.lineTo(hx, hy + 12);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
   function drawSoilAndGrass(p) {
     const topY = height - groundHeight;
     const turfH = Math.min(18, Math.round(groundHeight * 0.26));
 
-    // Deep layered soil earth
-    const soilGrad = ctx.createLinearGradient(0, topY + turfH - 4, 0, height);
-    soilGrad.addColorStop(0, "#755033");
-    soilGrad.addColorStop(0.45, "#593b24");
-    soilGrad.addColorStop(1, "#3d2717");
-    ctx.fillStyle = soilGrad;
-    ctx.fillRect(0, topY + turfH - 4, width, groundHeight - turfH + 4);
+    // Build solid ground segments excluding terrain gaps
+    const sortedGaps = [...gaps].sort((a, b) => a.x - b.x);
+    const segments = [];
+    let cursor = 0;
+    for (const g of sortedGaps) {
+      const gx1 = Math.max(0, g.x);
+      const gx2 = Math.min(width, g.x + g.w);
+      if (gx1 > cursor) segments.push({ x1: cursor, x2: gx1 });
+      cursor = Math.max(cursor, gx2);
+    }
+    if (cursor < width) segments.push({ x1: cursor, x2: width });
 
-    // Embedded soil pebbles
+    // Deep chasm shadow inside gaps
+    for (const g of sortedGaps) {
+      const chasmGrad = ctx.createLinearGradient(0, topY, 0, height);
+      chasmGrad.addColorStop(0, "rgba(24, 34, 24, 0.22)");
+      chasmGrad.addColorStop(1, "rgba(18, 22, 18, 0.72)");
+      ctx.fillStyle = chasmGrad;
+      ctx.fillRect(g.x, topY, g.w, groundHeight);
+    }
+
+    // Draw each solid ground segment
+    for (const seg of segments) {
+      const segW = seg.x2 - seg.x1;
+      if (segW <= 0) continue;
+
+      // Deep layered soil earth
+      const soilGrad = ctx.createLinearGradient(0, topY + turfH - 4, 0, height);
+      soilGrad.addColorStop(0, "#755033");
+      soilGrad.addColorStop(0.45, "#593b24");
+      soilGrad.addColorStop(1, "#3d2717");
+      ctx.fillStyle = soilGrad;
+      ctx.fillRect(seg.x1, topY + turfH - 4, segW, groundHeight - turfH + 4);
+
+      // Lush grass turf cap
+      const turfGrad = ctx.createLinearGradient(0, topY, 0, topY + turfH);
+      turfGrad.addColorStop(0, p.groundTop);
+      turfGrad.addColorStop(1, p.groundBot);
+      ctx.fillStyle = turfGrad;
+      ctx.fillRect(seg.x1, topY, segW, turfH);
+
+      // Sunlit top grass rim
+      ctx.fillStyle = "rgba(190, 236, 128, 0.4)";
+      ctx.fillRect(seg.x1, topY, segW, 3);
+    }
+
+    // Draw earthen cliff walls on gap edges
+    ctx.fillStyle = "#3f2818";
+    for (const g of sortedGaps) {
+      ctx.fillRect(g.x - 4, topY + 4, 4, groundHeight - 4);
+      ctx.fillRect(g.x + g.w, topY + 4, 4, groundHeight - 4);
+    }
+
+    // Embedded soil pebbles (skip inside gaps)
     for (const sp of soilPebbles) {
+      if (isXInGap(sp.x)) continue;
       ctx.save();
       ctx.translate(sp.x, topY + sp.yOffset);
       ctx.rotate(sp.rot);
@@ -1844,33 +2061,10 @@
       ctx.restore();
     }
 
-    // Lush grass turf cap
-    const turfGrad = ctx.createLinearGradient(0, topY, 0, topY + turfH);
-    turfGrad.addColorStop(0, p.groundTop);
-    turfGrad.addColorStop(1, p.groundBot);
-    ctx.fillStyle = turfGrad;
-    ctx.fillRect(0, topY, width, turfH);
-
-    // Grass-to-soil wavy edge
-    ctx.fillStyle = p.groundBot;
-    ctx.beginPath();
-    ctx.moveTo(0, topY + turfH);
-    for (let x = 0; x <= width + 24; x += 24) {
-      const wave = Math.sin((x + scrollX) * 0.06) * 3;
-      ctx.lineTo(x, topY + turfH + wave);
-    }
-    ctx.lineTo(width, topY + turfH - 6);
-    ctx.lineTo(0, topY + turfH - 6);
-    ctx.closePath();
-    ctx.fill();
-
-    // Sunlit top grass rim
-    ctx.fillStyle = "rgba(190, 236, 128, 0.4)";
-    ctx.fillRect(0, topY, width, 3);
-
-    // Swaying grass blades along the ridge
+    // Swaying grass blades along the ridge (skip inside gaps)
     ctx.lineCap = "round";
     for (const g of grassBlades) {
+      if (isXInGap(g.x)) continue;
       const sway = Math.sin(worldTime * 2.6 + g.phase) * 4;
       ctx.strokeStyle = g.shade > 0.12 ? "#89c95d" : "#5e9e42";
       ctx.lineWidth = 2.2;
@@ -1880,8 +2074,9 @@
       ctx.stroke();
     }
 
-    // Little meadow wildflowers
+    // Little meadow wildflowers (skip inside gaps)
     for (const f of flowers) {
+      if (isXInGap(f.x)) continue;
       const fy = topY + Math.min(turfH - 2, f.offsetY * 0.35);
       const sway = Math.sin(worldTime * 2 + f.swayOffset) * 2.2;
       ctx.strokeStyle = "rgba(42, 82, 34, 0.65)";
