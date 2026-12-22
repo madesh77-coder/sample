@@ -160,6 +160,15 @@ body {
   min-width: 2.2ch;
 }
 
+.timer-pill.is-low {
+  background: rgba(255, 228, 224, 0.94);
+  border-color: rgba(204, 68, 52, 0.45);
+}
+
+.timer-pill.is-low .hud-value {
+  color: #b53424;
+}
+
 .petals-pill {
   gap: 6px;
   padding: 7px 12px;

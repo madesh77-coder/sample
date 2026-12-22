@@ -13,6 +13,7 @@
   const seedsValue = document.getElementById("seedsValue");
   const carriedValue = document.getElementById("carriedValue");
   const plantedValue = document.getElementById("plantedValue");
+  const timerValue = document.getElementById("timerValue");
   const stageValue = document.getElementById("stageValue");
   const breezeFill = document.getElementById("breezeFill");
   const windArrow = document.getElementById("windArrow");
@@ -271,9 +272,12 @@
   let worldTime = 0;
 
   const STAGE_LENGTH = 260; // meters per meadow clearing
+  const ROUND_TIME = 60; // seconds
+  const PLANT_GOAL = 5; // seeds to plant before time runs out
   let score = 0;
   let seedCount = 0;
   let plantedCount = 0;
+  let timeRemaining = ROUND_TIME;
   let bestScore = loadBestScore();
   let stage = 1;
   let distance = 0;
@@ -491,6 +495,9 @@
     seedsValue.textContent = String(seedCount);
     carriedValue.textContent = String(carriedSeeds.length);
     plantedValue.textContent = String(plantedCount);
+    const secs = Math.max(0, Math.ceil(timeRemaining));
+    timerValue.textContent = `${secs}s`;
+    timerValue.parentElement.classList.toggle("is-low", secs <= 10 && state === STATES.PLAYING);
     stageValue.textContent = String(stage);
     breezeFill.style.width = `${Math.max(0, Math.min(100, seed.breezeEnergy))}%`;
     windArrow.style.transform = `rotate(${wind.angle}rad)`;
@@ -509,6 +516,7 @@
     score = 0;
     seedCount = 0;
     plantedCount = 0;
+    timeRemaining = ROUND_TIME;
     stage = 1;
     distance = 0;
     lives = maxLives;
@@ -1000,6 +1008,14 @@
     }
 
     if (state !== STATES.PLAYING) {
+      return;
+    }
+
+    // Countdown timer
+    timeRemaining = Math.max(0, timeRemaining - dt);
+    if (timeRemaining <= 0 && plantedCount < PLANT_GOAL) {
+      updateHUD();
+      endGame(`Time ran out before planting ${PLANT_GOAL} seeds.`);
       return;
     }
 
