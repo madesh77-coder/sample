@@ -654,10 +654,15 @@
     platforms.push({
       x: width + 370,
       y: Math.max(96, playableH * 0.52),
+      baseY: Math.max(96, playableH * 0.52),
       w: 104,
       h: 18,
       kind: "stone",
       leafPhase: 0.5,
+      moveAmp: 36,
+      moveFreq: 1.9,
+      movePhase: 0,
+      dy: 0,
     });
 
     obstacleTimer = 1.1;
@@ -985,7 +990,14 @@
     const h = (stage >= 2 ? 46 : 34) + Math.random() * 28;
     const x = width + 40;
     if (!isSpanClear(x, w)) return;
-    hills.push({ x, w, h });
+    hills.push({
+      x,
+      w,
+      h,
+      baseH: h,
+      shiftAmp: stage >= 2 ? 14 : 0,
+      shiftPhase: Math.random() * Math.PI * 2,
+    });
   }
 
   function spawnGap() {
@@ -1039,13 +1051,19 @@
     const w = 96 + Math.random() * 56;
     const y = 98 + Math.random() * Math.max(60, playableH - 165);
     const px = width + 40;
+    const isMoving = stage >= 2 && Math.random() < 0.75;
     platforms.push({
       x: px,
       y,
+      baseY: y,
       w,
       h: 18,
       kind: Math.random() < 0.58 ? "branch" : "stone",
       leafPhase: Math.random() * Math.PI * 2,
+      moveAmp: isMoving ? 26 + Math.random() * 22 : 0,
+      moveFreq: 1.5 + Math.random() * 0.9,
+      movePhase: Math.random() * Math.PI * 2,
+      dy: 0,
     });
     if (Math.random() < 0.75) {
       collectibles.push({
@@ -1338,16 +1356,22 @@
       if (fs.x + fs.w < -60) fertileSpots.splice(i, 1);
     }
 
-    // Update hills & gaps
+    // Update hills & gaps (shifting terrain in Level 2+)
     for (let i = hills.length - 1; i >= 0; i--) {
       const h = hills[i];
       h.x -= speed * dt;
+      if (h.shiftAmp) {
+        h.h = Math.max(20, h.baseH + Math.sin(worldTime * 1.4 + h.shiftPhase) * h.shiftAmp);
+      }
       if (h.x + h.w < -60) hills.splice(i, 1);
     }
 
     for (let i = gaps.length - 1; i >= 0; i--) {
       const g = gaps[i];
       g.x -= speed * dt;
+      if (stage >= 2) {
+        g.w = Math.max(64, g.w + Math.sin(worldTime * 1.2 + i) * 6 * dt);
+      }
       if (g.x + g.w < -60) gaps.splice(i, 1);
     }
 
@@ -1358,10 +1382,17 @@
       if (r.x + r.w < -60) rocks.splice(i, 1);
     }
 
-    // Update platforms (wooden branches & mossy stones)
+    // Update platforms (moving platforms in Level 2+)
     for (let i = platforms.length - 1; i >= 0; i--) {
       const p = platforms[i];
       p.x -= speed * dt;
+      if (p.moveAmp) {
+        const prevPlatY = p.y;
+        p.y = p.baseY + Math.sin(worldTime * p.moveFreq + p.movePhase) * p.moveAmp;
+        p.dy = p.y - prevPlatY;
+      } else {
+        p.dy = 0;
+      }
       if (p.x + p.w < -60) platforms.splice(i, 1);
     }
 
@@ -1612,13 +1643,14 @@
     seed.onGround = false;
     const groundTopY = height - groundHeight;
 
-    // 1. Platform top-surface collision (semi-solid: land on top, press Down/S to drop through)
+    // 1. Platform top-surface collision (semi-solid, supports moving platforms)
     if (seed.vy >= 0 && !keys.down) {
       for (const p of platforms) {
         const horizOverlap =
           seed.x + seed.radius * 0.6 > p.x + 4 &&
           seed.x - seed.radius * 0.6 < p.x + p.w - 4;
-        if (horizOverlap && prevY + seed.radius <= p.y + 10 && seed.y + seed.radius >= p.y) {
+        const tolerance = 10 + Math.abs(p.dy || 0);
+        if (horizOverlap && prevY + seed.radius <= p.y + tolerance && seed.y + seed.radius >= p.y) {
           seed.y = p.y - seed.radius;
           seed.vy = 0;
           seed.onGround = true;
