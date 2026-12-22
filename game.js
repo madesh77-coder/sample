@@ -80,6 +80,8 @@
     constructor() {
       this.enabled = true;
       this.ctx = null;
+      this.ambienceGain = null;
+      this.ambienceStarted = false;
     }
 
     ensureContext() {
@@ -92,7 +94,53 @@
       if (this.ctx.state === "suspended") {
         this.ctx.resume().catch(() => {});
       }
+      if (!this.ambienceStarted) {
+        this.startAmbience();
+      }
       return this.ctx;
+    }
+
+    startAmbience() {
+      if (!this.ctx || this.ambienceStarted) return;
+      this.ambienceStarted = true;
+
+      // Soft procedural meadow breeze using filtered noise
+      const bufferSize = this.ctx.sampleRate * 2;
+      const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+      const data = noiseBuffer.getChannelData(0);
+      let lastOut = 0;
+      for (let i = 0; i < bufferSize; i++) {
+        const white = Math.random() * 2 - 1;
+        data[i] = (lastOut + 0.02 * white) / 1.02;
+        lastOut = data[i];
+      }
+
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = noiseBuffer;
+      noise.loop = true;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.value = 340;
+      filter.Q.value = 0.9;
+
+      const lfo = this.ctx.createOscillator();
+      lfo.type = "sine";
+      lfo.frequency.value = 0.14;
+      const lfoGain = this.ctx.createGain();
+      lfoGain.gain.value = 110;
+      lfo.connect(lfoGain);
+      lfoGain.connect(filter.frequency);
+
+      this.ambienceGain = this.ctx.createGain();
+      this.ambienceGain.gain.value = this.enabled ? 0.035 : 0.0001;
+
+      noise.connect(filter);
+      filter.connect(this.ambienceGain);
+      this.ambienceGain.connect(this.ctx.destination);
+
+      noise.start();
+      lfo.start();
     }
 
     tone(freqStart, freqEnd, duration, type = "sine", volume = 0.08, delay = 0) {
@@ -146,6 +194,13 @@
       this.enabled = !this.enabled;
       soundIconOn.classList.toggle("hidden", !this.enabled);
       soundIconOff.classList.toggle("hidden", this.enabled);
+      if (this.ambienceGain && this.ctx) {
+        this.ambienceGain.gain.setTargetAtTime(
+          this.enabled ? 0.035 : 0.0001,
+          this.ctx.currentTime,
+          0.12
+        );
+      }
       if (this.enabled) {
         this.ensureContext();
         this.tone(520, 660, 0.12, "sine", 0.05);
