@@ -25,11 +25,14 @@
 
   const startOverlay = document.getElementById("startOverlay");
   const pauseOverlay = document.getElementById("pauseOverlay");
+  const levelCompleteOverlay = document.getElementById("levelCompleteOverlay");
   const gameOverOverlay = document.getElementById("gameOverOverlay");
 
   const startBtn = document.getElementById("startBtn");
   const resumeBtn = document.getElementById("resumeBtn");
   const pauseRestartBtn = document.getElementById("pauseRestartBtn");
+  const nextLevelBtn = document.getElementById("nextLevelBtn");
+  const replayLevelBtn = document.getElementById("replayLevelBtn");
   const restartBtn = document.getElementById("restartBtn");
   const pauseBtn = document.getElementById("pauseBtn");
   const soundBtn = document.getElementById("soundBtn");
@@ -42,6 +45,9 @@
   const finalStageValue = document.getElementById("finalStageValue");
   const finalDistValue = document.getElementById("finalDistValue");
   const finalSeedsValue = document.getElementById("finalSeedsValue");
+  const lcScoreValue = document.getElementById("lcScoreValue");
+  const lcPlantedValue = document.getElementById("lcPlantedValue");
+  const lcTimeValue = document.getElementById("lcTimeValue");
   const endMessage = document.getElementById("endMessage");
 
   // =========================================================================
@@ -259,6 +265,7 @@
     START: "start",
     PLAYING: "playing",
     PAUSED: "paused",
+    LEVEL_COMPLETE: "level_complete",
     GAMEOVER: "gameover",
   };
 
@@ -496,7 +503,7 @@
     scoreValue.textContent = String(Math.floor(score));
     seedsValue.textContent = String(seedCount);
     carriedValue.textContent = String(carriedSeeds.length);
-    plantedValue.textContent = String(plantedCount);
+    plantedValue.textContent = stage === 1 ? `${plantedCount}/${PLANT_GOAL}` : String(plantedCount);
     const secs = Math.max(0, Math.ceil(timeRemaining));
     timerValue.textContent = `${secs}s`;
     timerValue.parentElement.classList.toggle("is-low", secs <= 10 && state === STATES.PLAYING);
@@ -589,6 +596,7 @@
     state = STATES.PLAYING;
     startOverlay.classList.add("hidden");
     pauseOverlay.classList.add("hidden");
+    levelCompleteOverlay.classList.add("hidden");
     gameOverOverlay.classList.add("hidden");
     hud.classList.remove("is-hidden");
     progressWrap.classList.remove("is-hidden");
@@ -604,6 +612,29 @@
       lastTime = performance.now();
       pauseOverlay.classList.add("hidden");
     }
+  }
+
+  function completeLevel1() {
+    state = STATES.LEVEL_COMPLETE;
+    if (score > bestScore) {
+      bestScore = Math.floor(score);
+      saveBestScore(bestScore);
+    }
+    audio.bloom();
+    lcScoreValue.textContent = String(Math.floor(score));
+    lcPlantedValue.textContent = `${plantedCount}/${PLANT_GOAL}`;
+    lcTimeValue.textContent = `${Math.max(0, Math.ceil(timeRemaining))}s`;
+    levelCompleteOverlay.classList.remove("hidden");
+  }
+
+  function continueToNextLevel() {
+    stage = 2;
+    timeRemaining = ROUND_TIME;
+    tutorialStep = 3;
+    levelCompleteOverlay.classList.add("hidden");
+    state = STATES.PLAYING;
+    lastTime = performance.now();
+    updateHUD();
   }
 
   function endGame(reason) {
@@ -1262,6 +1293,10 @@
           "#2d6622"
         );
         updateHUD();
+        if (stage === 1 && plantedCount >= PLANT_GOAL) {
+          completeLevel1();
+          return;
+        }
       }
 
       if (fs.x + fs.w < -60) fertileSpots.splice(i, 1);
@@ -2795,6 +2830,8 @@
   startBtn.addEventListener("click", startGame);
   restartBtn.addEventListener("click", startGame);
   pauseRestartBtn.addEventListener("click", startGame);
+  nextLevelBtn.addEventListener("click", continueToNextLevel);
+  replayLevelBtn.addEventListener("click", startGame);
   resumeBtn.addEventListener("click", togglePause);
   pauseBtn.addEventListener("click", togglePause);
   soundBtn.addEventListener("click", () => audio.toggle());
